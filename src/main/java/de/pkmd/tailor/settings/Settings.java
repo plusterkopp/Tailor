@@ -10,6 +10,9 @@ import java.util.Optional;
 public final class Settings {
 
     public static final int MAX_RECENT = 15;
+    /** Upper limit of {@link #maxLineKiB}: 1 GiB. */
+    public static final int MAX_LINE_KIB = 1024 * 1024;
+    public static final int MAX_DARK_BACKGROUND_LIGHTNESS = 50;
 
     // --- view
     /** Font family; null selects the first installed of a list of good monospaced fonts. */
@@ -28,10 +31,12 @@ public final class Settings {
     public String textBackground;
     public String searchHighlight = "#FFB000";
     public String currentLineHighlight;
+    /** How dark the log background gets in dark themes: OKLCH lightness in percent, 0 is black. */
+    public int darkBackgroundLightness = 25;
 
     // --- files
     public int pollIntervalMs = 500;
-    public int maxLineKiB = 64;
+    public int maxLineKiB = 1024;
     public String defaultCharset = "UTF-8";
 
     // --- application
@@ -99,7 +104,8 @@ public final class Settings {
         wrapGap = clamp(wrapGap, 0, 64);
         tabWidth = clamp(tabWidth, 1, 16);
         pollIntervalMs = clamp(pollIntervalMs, 50, 60_000);
-        maxLineKiB = clamp(maxLineKiB, 1, 16 * 1024);
+        maxLineKiB = clamp(maxLineKiB, 1, MAX_LINE_KIB);
+        darkBackgroundLightness = clamp(darkBackgroundLightness, 0, MAX_DARK_BACKGROUND_LIGHTNESS);
         if (theme == null || !THEMES.contains(theme)) {
             theme = "Light";
         }

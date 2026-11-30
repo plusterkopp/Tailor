@@ -1,6 +1,7 @@
 package de.pkmd.tailor.ui;
 
 import de.pkmd.tailor.highlight.Highlighter;
+import de.pkmd.tailor.highlight.LongLineHighlight;
 
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
@@ -21,21 +22,23 @@ import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import java.awt.font.FontRenderContext;
-import java.awt.font.TextHitInfo;
 import java.awt.font.TextLayout;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableSet;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.IntConsumer;
@@ -76,6 +79,8 @@ public final class LogView extends JComponent {
     private static final int MARKER_WIDTH = 6;
     private static final int TEXT_PAD = 6;
     private static final int LAYOUT_CACHE = 4000;
+    /** Characters of line text the layout cache may keep alive (more if long lines need it). */
+    private static final long LAYOUT_CHAR_BUDGET = 64L << 20;
     private static final long MAX_COPY_LINES = 2_000_000;
 
     private LineSource source = LineSource.EMPTY;
@@ -87,14 +92,22 @@ public final class LogView extends JComponent {
     private final Map<Long, LineLayout> layouts = new LinkedHashMap<>(512, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, LineLayout> e) {
-            return size() > LAYOUT_CACHE;
+            if (size() > LAYOUT_CACHE) {
+                layoutChars -= e.getValue().text.length();
+                return true;
+            }
+            return false;
         }
     };
+    private long layoutChars;
+    /** Long lines shown in the last paint whose highlighting is still being worked out. */
+    private Set<LongLineHighlight> watched = new HashSet<>();
+    private final Runnable highlightDone = this::repaint;
 
     private long topLine;
     private int topRow;
-    private float xOffset;
-    private float maxLineWidth;
+    private double xOffset;
+    private double maxLineWidth;
     private long caret = -1;
     private Pos anchor;
     private Pos lead;
@@ -133,6 +146,11 @@ public final class LogView extends JComponent {
                 } else {
                     setTop(clamp(new Top(topLine, topRow)), false);
                 }
+            }
+        });
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !isShowing()) {
+                watch(new HashSet<>()); // hidden: nothing is in sight
             }
         });
     }
@@ -213,6 +231,7 @@ public final class LogView extends JComponent {
 
     private void invalidateLayouts() {
         layouts.clear();
+        layoutChars = 0;
         params = null;
     }
 
@@ -250,15 +269,27 @@ public final class LogView extends JComponent {
         return Math.max(1, (h + gap()) / (fonts().rowHeight + gap()));
     }
 
-    /** Lines (fully or partly) visible in the last paint. */
-    public int visibleLineCount() {
+    /**
+     * Lines visible in the last paint; a line of which only some rows are visible counts with that
+     * fraction.
+     */
+    public double visibleLines() {
         if (rows.isEmpty()) {
             return pageLines();
         }
-        return (int) (rows.getLast().line() - rows.getFirst().line() + 1);
+        double v = 0;
+        for (Row r : rows) {
+            v += 1.0 / r.layout().rowCount();
+        }
+        return v;
     }
 
-    public float maxLineWidth() {
+    /** Scroll position in lines; the fraction is the part of the top line scrolled out of view. */
+    public double topPosition() {
+        return topRow == 0 ? topLine : topLine + (double) topRow / rowsOf(topLine);
+    }
+
+    public double maxLineWidth() {
         return maxLineWidth;
     }
 
@@ -266,18 +297,27 @@ public final class LogView extends JComponent {
         return Math.max(1, getWidth() - textX() - TEXT_PAD);
     }
 
-    public float xOffset() {
+    public double xOffset() {
         return xOffset;
     }
 
-    public void setXOffset(float x) {
-        float max = Math.max(0, maxLineWidth + TEXT_PAD * 4 - textAreaWidth());
+    public void setXOffset(double x) {
+        double max = Math.max(0, maxLineWidth + TEXT_PAD * 4 - textAreaWidth());
         x = cfg.wrap() ? 0 : Math.max(0, Math.min(x, max));
         if (x != xOffset) {
             xOffset = x;
             repaint();
             fireChanged();
         }
+    }
+
+    /** Scrolls horizontally to the end of the current line (or the top line if there is none). */
+    public void scrollToLineEnd() {
+        long line = caret >= 0 && caret < source.lineCount() ? caret : topLine;
+        if (cfg.wrap() || line >= source.lineCount()) {
+            return;
+        }
+        setXOffset(layout(line).width() + TEXT_PAD * 2 - textAreaWidth());
     }
 
     public NavigableSet<Long> bookmarks() {
@@ -333,9 +373,19 @@ public final class LogView extends JComponent {
         setTop(clamp(t), true);
     }
 
-    /** Puts {@code line} at the top of the view (used by the scrollbar). */
+    /** Puts {@code line} at the top of the view. */
     public void scrollToLine(long line) {
         setTop(clamp(new Top(line, 0)), true);
+    }
+
+    /** Scrolls to a {@link #topPosition()} (used by the scrollbar). */
+    public void scrollToPosition(double pos) {
+        long line = (long) Math.floor(pos);
+        int row = 0;
+        if (cfg.wrap() && line >= 0 && line < source.lineCount()) {
+            row = (int) ((pos - line) * rowsOf(line));
+        }
+        setTop(clamp(new Top(line, row)), true);
     }
 
     public void scrollToEnd() {
@@ -343,6 +393,12 @@ public final class LogView extends JComponent {
     }
 
     public void pageDown() {
+        int step = fonts().rowHeight + cfg.wrapGap();
+        if (cfg.wrap() && (long) (rowsOf(topLine) - topRow) * step - cfg.wrapGap() > getHeight()) {
+            // the top line continues below the view: page through its rows
+            scrollRowsInternal(Math.max(1, pageRows() - 1));
+            return;
+        }
         long last = lastFullyVisibleLine();
         long target = last > topLine ? last : topLine + 1;
         long delta = target - topLine;
@@ -352,10 +408,21 @@ public final class LogView extends JComponent {
 
     public void pageUp() {
         long oldTop = topLine;
-        Top t = topAbove(topLine, Math.max(fonts().rowHeight, getHeight() - fonts().rowHeight - gap()));
+        int rh = fonts().rowHeight;
+        Top t = topRow > 0
+                ? topAboveRow(topLine, topRow, Math.max(rh, getHeight() - rh - cfg.wrapGap()))
+                : topAbove(topLine, Math.max(rh, getHeight() - rh - gap()));
         setTop(clamp(t), true);
         long delta = oldTop - topLine;
-        moveCaretTo(caret < 0 ? topLine : Math.max(0, caret - Math.max(1, delta)), false);
+        if (delta > 0 || topRow == 0) {
+            moveCaretTo(caret < 0 ? topLine : Math.max(0, caret - Math.max(1, delta)), false);
+        }
+    }
+
+    /** Rows that fit into the view. */
+    private int pageRows() {
+        int step = fonts().rowHeight + cfg.wrapGap();
+        return Math.max(1, (getHeight() + cfg.wrapGap()) / step);
     }
 
     public void goToStart() {
@@ -429,15 +496,15 @@ public final class LogView extends JComponent {
 
     private long lastFullyVisibleLine() {
         int h = getHeight();
-        int y = 0;
+        long y = 0;
         long n = source.lineCount();
         long line = topLine;
         int row = topRow;
         long last = topLine - 1;
         int rh = fonts().rowHeight;
         while (line < n) {
-            int rows = rowsOf(line) - row;
-            int lh = rows * rh + (rows - 1) * cfg.wrapGap();
+            long rows = rowsOf(line) - row;
+            long lh = rows * rh + (rows - 1) * cfg.wrapGap();
             if (y + lh > h) {
                 break;
             }
@@ -506,8 +573,9 @@ public final class LogView extends JComponent {
         caret = line;
         anchor = new Pos(line, start);
         lead = new Pos(line, end);
-        if (!isFullyVisible(line)) {
-            setTop(clamp(topAbove(line, getHeight() / 3)), true);
+        int row = layout(line).rowOf(start);
+        if (!isRowVisible(line, row)) {
+            setTop(clamp(topAboveRow(line, row, getHeight() / 3)), true);
         }
         scrollColumnIntoView(line, start, end);
         repaint();
@@ -519,17 +587,41 @@ public final class LogView extends JComponent {
             return;
         }
         LineLayout l = layout(line);
-        TextLayout tl = l.rows[0];
-        if (tl == null) {
-            return;
-        }
-        int chars = tl.getCharacterCount();
-        float x0 = tl.getCaretInfo(TextHitInfo.leading(Math.min(chars, l.toDisplay(start))))[0];
-        float x1 = tl.getCaretInfo(TextHitInfo.leading(Math.min(chars, l.toDisplay(end))))[0];
+        double x0 = l.caretX(0, start);
+        double x1 = l.caretX(0, end);
         float w = textAreaWidth();
         if (x0 < xOffset || x1 > xOffset + w) {
             setXOffset(Math.max(0, x0 - w / 4));
         }
+    }
+
+    /** True if row {@code row} of {@code line} lies completely inside the view. */
+    private boolean isRowVisible(long line, int row) {
+        if (new Top(line, row).compareTo(new Top(topLine, topRow)) < 0) {
+            return false;
+        }
+        int rh = fonts().rowHeight;
+        long n = source.lineCount();
+        long l = topLine;
+        int r = topRow;
+        long y = 0;
+        while (y + rh <= getHeight() && l <= line) {
+            if (l == line && r == row) {
+                return true;
+            }
+            if (r + 1 < rowsOf(l)) {
+                r++;
+                y += rh + cfg.wrapGap();
+            } else {
+                l++;
+                r = 0;
+                y += rh + gap();
+                if (l >= n) {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -625,6 +717,7 @@ public final class LogView extends JComponent {
         float wrapWidth = cfg.wrap() ? textAreaWidth() : 0;
         if (params == null || params.wrapWidth() != wrapWidth || params.fonts() != fonts()) {
             layouts.clear();
+            layoutChars = 0;
             params = new LineLayout.Params(cfg, fonts(), highlighter, search, wrapWidth);
         }
         return params;
@@ -635,14 +728,55 @@ public final class LogView extends JComponent {
         String text = source.line(line);
         LineLayout l = layouts.get(line);
         if (l != null && l.text.equals(text)) {
+            l.refresh();
             return l;
         }
         l = LineLayout.build(text, source.truncatedLength(line), p);
-        layouts.put(line, l);
-        if (l.width > maxLineWidth) {
-            maxLineWidth = l.width;
+        cacheLayout(line, l);
+        if (l.width() > maxLineWidth) {
+            maxLineWidth = l.width();
         }
         return l;
+    }
+
+    /**
+     * Caches a layout. Layouts keep their line text alive, so with long lines the least recently
+     * used ones are dropped while more text than the budget is held.
+     */
+    private void cacheLayout(long line, LineLayout l) {
+        LineLayout old = layouts.put(line, l);
+        if (old != null) {
+            layoutChars -= old.text.length();
+        }
+        layoutChars += l.text.length();
+        long budget = Math.max(LAYOUT_CHAR_BUDGET,
+                Math.min(Runtime.getRuntime().maxMemory() / 16, 4L * cfg.maxDisplayChars()));
+        var it = layouts.entrySet().iterator();
+        while (layoutChars > budget && it.hasNext()) {
+            var e = it.next();
+            if (e.getKey() != line) {
+                layoutChars -= e.getValue().text.length();
+                it.remove();
+            }
+        }
+    }
+
+    /**
+     * Lets the background highlighting of the long lines {@code shown} run, and stops it for
+     * lines no longer in sight.
+     */
+    private void watch(Set<LongLineHighlight> shown) {
+        for (LongLineHighlight h : shown) {
+            if (!watched.contains(h)) {
+                h.watch(highlightDone);
+            }
+        }
+        for (LongLineHighlight h : watched) {
+            if (!shown.contains(h)) {
+                h.unwatch();
+            }
+        }
+        watched = shown;
     }
 
     private int rowsOf(long line) {
@@ -650,8 +784,8 @@ public final class LogView extends JComponent {
     }
 
     /** Pixel height of a line including the gap below it. */
-    private int lineHeight(int rowCount) {
-        return rowCount * fonts().rowHeight + (rowCount - 1) * cfg.wrapGap() + gap();
+    private long lineHeight(int rowCount) {
+        return (long) rowCount * fonts().rowHeight + (long) (rowCount - 1) * cfg.wrapGap() + gap();
     }
 
     /**
@@ -668,7 +802,7 @@ public final class LogView extends JComponent {
         int avail = pixels;
         while (l > 0) {
             int rc = rowsOf(l - 1);
-            int h = lineHeight(rc);
+            long h = lineHeight(rc);
             if (h > avail) {
                 int k = (avail - gap() + cfg.wrapGap()) / (rh + cfg.wrapGap());
                 return k > 0 ? new Top(l - 1, rc - k) : new Top(l, 0);
@@ -677,6 +811,19 @@ public final class LogView extends JComponent {
             l--;
         }
         return new Top(0, 0);
+    }
+
+    /**
+     * Scroll position that puts row {@code row} of {@code line} {@code pixels} below the top of the
+     * view, or as close as possible.
+     */
+    private Top topAboveRow(long line, int row, int pixels) {
+        int step = fonts().rowHeight + cfg.wrapGap();
+        long within = (long) row * step;
+        if (within >= pixels) {
+            return new Top(line, row - pixels / step);
+        }
+        return topAbove(line, (int) (pixels - within));
     }
 
     /** Scroll position showing the end of the file at the bottom of the view. */
@@ -758,13 +905,16 @@ public final class LogView extends JComponent {
                     SwingUtilities.invokeLater(this::fireChanged);
                 }
             }
-            paintView(g);
+            Set<LongLineHighlight> shown = new HashSet<>();
+            paintView(g, shown);
+            watch(shown);
         } finally {
             g.dispose();
         }
     }
 
-    private void paintView(Graphics2D g) {
+    /** Paints the visible lines; adds those whose highlighting is still being worked out to {@code shown}. */
+    private void paintView(Graphics2D g, Set<LongLineHighlight> shown) {
         int w = getWidth();
         int h = getHeight();
         FontSet fs = fonts();
@@ -796,6 +946,10 @@ public final class LogView extends JComponent {
         int row = topRow;
         while (y < h && line < n) {
             LineLayout l = layout(line);
+            LongLineHighlight hl = l.highlight();
+            if (hl != null && !hl.isComplete()) {
+                shown.add(hl);
+            }
             int rc = l.rowCount();
             for (int r = Math.min(row, rc - 1); r < rc && y < h; r++) {
                 boolean lastRow = r == rc - 1;
@@ -812,36 +966,33 @@ public final class LogView extends JComponent {
                     g.setColor(cfg.currentLine());
                     g.fillRect(gutter, y, w - gutter, rowH);
                 }
-                TextLayout tl = l.rows[r];
-                float x = tx - xOffset;
-                int rs = l.rowStart[r];
-                int re = l.rowEnd(r);
-                if (tl != null) {
-                    for (LineLayout.Background b : l.backgrounds) {
-                        int a = Math.max(b.start(), rs);
-                        int z = Math.min(b.end(), re);
-                        if (a < z) {
-                            g.setColor(b.color());
-                            fillRange(g, tl, a - rs, z - rs, x, y, rh);
-                        }
+                double x = tx - xOffset;
+                List<LineLayout.Segment> segs = l.segments(r, gutter - x, w - x);
+                for (LineLayout.Segment sg : segs) {
+                    for (LineLayout.Background b : sg.backgrounds) {
+                        g.setColor(b.color());
+                        fillRange(g, sg.layout, b.start(), b.end(), (float) (x + sg.x), y, rh);
                     }
                 }
                 if (s != null && line >= s.line() && line <= e.line()) {
                     g.setColor(cfg.selection());
-                    int a = line == s.line() ? l.toDisplay(s.col()) : 0;
-                    int z = line == e.line() ? l.toDisplay(e.col()) : l.contentLength;
-                    int ca = Math.max(a, rs);
-                    int cz = Math.min(z, re);
-                    if (tl != null && ca < cz) {
-                        fillRange(g, tl, ca - rs, cz - rs, x, y, rh);
+                    int a = line == s.line() ? s.col() : 0;
+                    int z = line == e.line() ? e.col() : Integer.MAX_VALUE;
+                    for (LineLayout.Segment sg : segs) {
+                        int la = sg.toLocal(a);
+                        int lz = sg.toLocal(z);
+                        if (sg.layout != null && la < lz) {
+                            fillRange(g, sg.layout, la, lz, (float) (x + sg.x), y, rh);
+                        }
                     }
                     if (lastRow && line < e.line()) {
-                        float end = tl == null ? 0 : tl.getAdvance();
-                        g.fillRect(Math.round(x + end), y, Math.round(fs.digitWidth), rh);
+                        g.fillRect((int) Math.round(x + l.rowWidth(r)), y, Math.round(fs.digitWidth), rh);
                     }
                 }
-                if (tl != null) {
-                    tl.draw(g, x, y + fs.baseline);
+                for (LineLayout.Segment sg : segs) {
+                    if (sg.layout != null) {
+                        sg.layout.draw(g, (float) (x + sg.x), y + fs.baseline);
+                    }
                 }
                 g.setClip(clip);
 
@@ -915,9 +1066,8 @@ public final class LogView extends JComponent {
         if (y >= getHeight() && r == rows.getLast() && r.row() == r.layout().rowCount() - 1) {
             return new Pos(r.line(), r.layout().text.length());
         }
-        float lx = x - textX() + xOffset;
-        int disp = r.layout().hitTest(r.row(), lx);
-        return new Pos(r.line(), r.layout().toOriginal(disp));
+        double lx = x - textX() + xOffset;
+        return new Pos(r.line(), r.layout().hitTest(r.row(), lx));
     }
 
     // ------------------------------------------------------------------ input
@@ -942,7 +1092,7 @@ public final class LogView extends JComponent {
         bind(im, am, "lineStart", KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.CTRL_DOWN_MASK),
                 () -> setXOffset(0));
         bind(im, am, "lineEnd", KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.CTRL_DOWN_MASK),
-                () -> setXOffset(Float.MAX_VALUE));
+                this::scrollToLineEnd);
         bind(im, am, "escape", KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), () -> {
             anchor = lead = null;
             repaint();

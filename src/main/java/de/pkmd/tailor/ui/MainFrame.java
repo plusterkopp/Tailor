@@ -89,15 +89,15 @@ public final class MainFrame extends JFrame {
     private final JTabbedPane tabs = new JTabbedPane();
     private final JLabel statusLeft = new JLabel(" ");
     private final JLabel statusRight = new JLabel(" ");
-    private final JToggleButton followButton = new JToggleButton("Follow");
-    private final JToggleButton wrapButton = new JToggleButton("Wrap");
+    private final JToggleButton followButton = new JToggleButton("Follow", Icons.follow());
+    private final JToggleButton wrapButton = new JToggleButton("Wrap", Icons.wrap());
     private final JComboBox<String> profileCombo = new JComboBox<>();
     private final JCheckBoxMenuItem followItem = new JCheckBoxMenuItem();
     private final JCheckBoxMenuItem wrapItem = new JCheckBoxMenuItem();
     private final JCheckBoxMenuItem lineNumbersItem = new JCheckBoxMenuItem();
     private final Timer statusTimer = new Timer(1000, e -> updateStatus());
     private final Timer autosaveTimer = new Timer(30_000, e -> autosave());
-    private final JToggleButton filterButton = new JToggleButton("Filter");
+    private final JToggleButton filterButton = new JToggleButton("Filter", Icons.filter());
     private final JCheckBoxMenuItem filterItem = new JCheckBoxMenuItem();
     private final FilterPane filterPane;
     private final FindBar findBar;
@@ -220,7 +220,7 @@ public final class MainFrame extends JFrame {
 
     Highlighter highlighter(String profile) {
         HighlightProfile p = settings.profile(profile);
-        return highlighters.computeIfAbsent(p.getName(), n -> Highlighter.compile(p));
+        return highlighters.computeIfAbsent(p.getName(), n -> Highlighter.compile(p, viewConfig.colors()));
     }
 
     // ------------------------------------------------------------------ opening and closing
@@ -913,10 +913,10 @@ public final class MainFrame extends JFrame {
         JToolBar tb = new JToolBar();
         tb.setFloatable(false);
         tb.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
-        JButton open = new JButton("Open…");
+        JButton open = new JButton("Open…", Icons.open());
         open.addActionListener(e -> openDialog());
         tb.add(open);
-        JButton setsButton = new JButton("File Sets ▾");
+        JButton setsButton = new JButton("File Sets ▾", Icons.fileSets());
         setsButton.addActionListener(e -> {
             JPopupMenu m = new JPopupMenu();
             for (FileSet s : settings.fileSets) {
@@ -946,7 +946,7 @@ public final class MainFrame extends JFrame {
         });
         tb.add(wrapButton);
         tb.addSeparator();
-        JButton find = new JButton("Find…");
+        JButton find = new JButton("Find…", Icons.find());
         find.addActionListener(e -> showFind(null));
         tb.add(find);
         filterButton.setToolTipText("Show only matching lines in a lower pane ("
@@ -969,7 +969,7 @@ public final class MainFrame extends JFrame {
             }
         });
         tb.add(profileCombo);
-        JButton rules = new JButton("Rules…");
+        JButton rules = new JButton("Rules…", Icons.rules());
         rules.setToolTipText("Edit highlight rules");
         rules.addActionListener(e -> editHighlights(null));
         tb.add(rules);

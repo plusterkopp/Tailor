@@ -1,9 +1,11 @@
 package de.pkmd.tailor.ui;
 
 import de.pkmd.tailor.highlight.HighlightRule;
+import de.pkmd.tailor.highlight.Highlighter;
 import de.pkmd.tailor.settings.Settings;
 
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JColorChooser;
@@ -12,6 +14,7 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSlider;
 import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
 import javax.swing.SpinnerNumberModel;
@@ -43,7 +46,8 @@ final class SettingsDialog extends JDialog {
     private final JCheckBox lineNumbers = new JCheckBox("Show line numbers");
     private final JCheckBox follow = new JCheckBox("Follow the end of newly opened files");
     private final JSpinner pollInterval = spinner(500, 50, 60_000);
-    private final JSpinner maxLine = spinner(64, 1, 16 * 1024);
+    private final JSpinner maxLine = spinner(1, 1, Settings.MAX_LINE_KIB);
+    private final JComboBox<String> maxLineUnit = new JComboBox<>(new String[]{"KiB", "MiB"});
     private final JComboBox<String> charset = new JComboBox<>();
     private final JComboBox<String> theme = new JComboBox<>(Settings.THEMES.toArray(new String[0]));
     private final JComboBox<String> tabPlacement = new JComboBox<>(new String[]{"Top", "Bottom", "Left", "Right"});
@@ -51,7 +55,10 @@ final class SettingsDialog extends JDialog {
     private final ColorButton searchColor = new ColorButton("Search highlight", false);
     private final ColorButton textFg = new ColorButton("Text color", true);
     private final ColorButton textBg = new ColorButton("Background", true);
+    private final JSlider darkBackground = new JSlider(0, Settings.MAX_DARK_BACKGROUND_LIGHTNESS, 25);
+    private final JLabel darkBackgroundValue = new JLabel();
     private final LogView preview;
+    private final LogView darkPreview;
 
     static void show(MainFrame owner, Settings settings) {
         new SettingsDialog(owner, settings).setVisible(true);
@@ -71,7 +78,12 @@ final class SettingsDialog extends JDialog {
                 "\tat de.pkmd.app.Db.query(Db.java:117)",
                 "2026-11-24 10:15:11,000 WARN  [pool-1] Spacing: lines are separated by the line gap, "
                         + "wrapped rows of one line by the wrap gap.")), true);
-        preview.setHighlighter(owner.highlighter(null));
+        darkPreview = new LogView(ViewConfig.darkPreview(settings));
+        darkPreview.setPreferredSize(new Dimension(520, 64));
+        darkPreview.setSource(LineSource.of(List.of(
+                "2026-11-24 10:15:07,880 WARN  [pool-2] de.pkmd.app.Db - Slow query took 1830 ms",
+                "2026-11-24 10:15:09,042 ERROR [pool-3] de.pkmd.app.Handler - Request failed",
+                "2026-11-24 10:15:10,500 INFO  [main] de.pkmd.app.Server - Server started on port 8080")), true);
 
         JTabbedPane pages = new JTabbedPane();
         pages.addTab("View", viewPage());
@@ -137,7 +149,25 @@ final class SettingsDialog extends JDialog {
     private JComponent filesPage() {
         Form f = new Form();
         f.row("Check files every:", withUnit(pollInterval, "ms"));
-        f.row("Maximum line length:", withUnit(maxLine, "KiB (longer lines are shown truncated)"));
+        ((JSpinner.DefaultEditor) maxLine.getEditor()).getTextField().setColumns(7);
+        maxLineUnit.addActionListener(e -> {
+            // convert, so that the limit stays about the same
+            int v = (Integer) maxLine.getValue();
+            ClampedModel m = (ClampedModel) maxLine.getModel();
+            if (maxLineInMiB()) {
+                m.setRange(1, Settings.MAX_LINE_KIB / 1024);
+                m.setValue(Math.max(1, Math.round(v / 1024f)));
+            } else {
+                m.setRange(1, Settings.MAX_LINE_KIB);
+                m.setValue(v * 1024);
+            }
+        });
+        JPanel maxLineRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        maxLineRow.add(maxLine);
+        maxLineRow.add(Box.createHorizontalStrut(4));
+        maxLineRow.add(maxLineUnit);
+        maxLineRow.add(new JLabel("  longer lines are shown truncated (up to 1024 MiB)"));
+        f.row("Maximum line length:", maxLineRow);
         charset.setEditable(true);
         for (String cs : List.of("UTF-8", "ISO-8859-1", "ISO-8859-15", "windows-1252", "UTF-16LE", "UTF-16BE")) {
             charset.addItem(cs);
@@ -157,7 +187,24 @@ final class SettingsDialog extends JDialog {
         f.row("Background:", textBg);
         f.row("Search highlight:", searchColor);
         f.row("", new JLabel("<html><small>Text and background default to the theme's colors.</small></html>"));
-        return wrapNorth(f);
+        JPanel darkRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        darkBackground.setMajorTickSpacing(10);
+        darkBackground.setPaintTicks(true);
+        darkBackground.addChangeListener(e -> updatePreview());
+        darkRow.add(darkBackground);
+        darkRow.add(Box.createHorizontalStrut(8));
+        darkRow.add(darkBackgroundValue);
+        f.row("Dark background:", darkRow);
+        f.row("", new JLabel("<html><small>How dark the log background gets in dark themes: its OKLCH lightness, "
+                + "0 % is black.<br>Highlight colors chosen on a light background are adapted to it, and those "
+                + "chosen on dark to light backgrounds.</small></html>"));
+        JPanel prev = new JPanel(new BorderLayout());
+        prev.setBorder(BorderFactory.createTitledBorder("In dark themes"));
+        prev.add(darkPreview);
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.add(f, BorderLayout.NORTH);
+        p.add(prev, BorderLayout.CENTER);
+        return p;
     }
 
     private void load() {
@@ -170,7 +217,9 @@ final class SettingsDialog extends JDialog {
         lineNumbers.setSelected(settings.showLineNumbers);
         follow.setSelected(settings.followTail);
         pollInterval.setValue(settings.pollIntervalMs);
-        maxLine.setValue(settings.maxLineKiB);
+        boolean mib = settings.maxLineKiB >= 1024 && settings.maxLineKiB % 1024 == 0;
+        maxLineUnit.setSelectedItem(mib ? "MiB" : "KiB");
+        maxLine.setValue(mib ? settings.maxLineKiB / 1024 : settings.maxLineKiB);
         charset.setSelectedItem(settings.defaultCharset);
         theme.setSelectedItem(settings.theme);
         tabPlacement.setSelectedItem(settings.tabPlacement);
@@ -178,6 +227,7 @@ final class SettingsDialog extends JDialog {
         searchColor.set(HighlightRule.parseColor(settings.searchHighlight));
         textFg.set(HighlightRule.parseColor(settings.textForeground));
         textBg.set(HighlightRule.parseColor(settings.textBackground));
+        darkBackground.setValue(settings.darkBackgroundLightness);
         updatePreview();
     }
 
@@ -191,7 +241,8 @@ final class SettingsDialog extends JDialog {
         s.showLineNumbers = lineNumbers.isSelected();
         s.followTail = follow.isSelected();
         s.pollIntervalMs = (Integer) pollInterval.getValue();
-        s.maxLineKiB = (Integer) maxLine.getValue();
+        int maxLineValue = (Integer) maxLine.getValue();
+        s.maxLineKiB = maxLineInMiB() ? maxLineValue * 1024 : maxLineValue;
         String cs = String.valueOf(charset.getSelectedItem()).trim();
         s.defaultCharset = Charset.isSupported(cs) ? cs : "UTF-8";
         s.restoreSession = restoreSession.isSelected();
@@ -199,6 +250,7 @@ final class SettingsDialog extends JDialog {
         s.searchHighlight = HighlightRule.formatColor(searchColor.get());
         s.textForeground = HighlightRule.formatColor(textFg.get());
         s.textBackground = HighlightRule.formatColor(textBg.get());
+        s.darkBackgroundLightness = darkBackground.getValue();
     }
 
     private void store() {
@@ -217,7 +269,14 @@ final class SettingsDialog extends JDialog {
         Settings tmp = new Settings();
         writeTo(tmp);
         tmp.maxLineKiB = Math.max(1, tmp.maxLineKiB);
-        preview.setConfig(ViewConfig.from(tmp.normalize()));
+        tmp.normalize();
+        ViewConfig cfg = ViewConfig.from(tmp);
+        preview.setConfig(cfg);
+        preview.setHighlighter(Highlighter.compile(settings.profile(null), cfg.colors()));
+        ViewConfig dark = ViewConfig.darkPreview(tmp);
+        darkPreview.setConfig(dark.withLineNumbers(false));
+        darkPreview.setHighlighter(Highlighter.compile(settings.profile(null), dark.colors()));
+        darkBackgroundValue.setText(darkBackground.getValue() + " %");
     }
 
     private void fillFonts(String select) {
@@ -249,10 +308,49 @@ final class SettingsDialog extends JDialog {
 
     // ------------------------------------------------------------------ helpers
 
+    private boolean maxLineInMiB() {
+        return "MiB".equals(maxLineUnit.getSelectedItem());
+    }
+
     private static JSpinner spinner(int value, int min, int max) {
-        JSpinner s = new JSpinner(new SpinnerNumberModel(value, min, max, 1));
+        JSpinner s = new JSpinner(new ClampedModel(value, min, max));
         ((JSpinner.DefaultEditor) s.getEditor()).getTextField().setColumns(5);
         return s;
+    }
+
+    /**
+     * Integer spinner model that clamps values outside its range instead of rejecting them, so that
+     * typing a too large number gives the maximum rather than silently keeping the old value.
+     */
+    private static final class ClampedModel extends SpinnerNumberModel {
+        private int min;
+        private int max;
+
+        ClampedModel(int value, int min, int max) {
+            super(Integer.valueOf(value), null, null, Integer.valueOf(1));
+            this.min = min;
+            this.max = max;
+        }
+
+        void setRange(int min, int max) {
+            this.min = min;
+            this.max = max;
+            setValue(getValue());
+        }
+
+        @Override
+        public void setValue(Object value) {
+            if (value instanceof Number n) {
+                int clamped = (int) Math.max(min, Math.min(max, n.longValue()));
+                boolean changed = clamped != n.longValue();
+                super.setValue(clamped);
+                if (changed) {
+                    fireStateChanged(); // the editor still shows the rejected text otherwise
+                }
+            } else {
+                super.setValue(value);
+            }
+        }
     }
 
     private static JComponent withUnit(JComponent c, String unit) {

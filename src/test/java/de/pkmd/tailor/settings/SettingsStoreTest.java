@@ -5,6 +5,7 @@ import de.pkmd.tailor.highlight.HighlightRule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,8 @@ class SettingsStoreTest {
         s.fontFamily = "Monospaced";
         HighlightRule r = new HighlightRule("x", "foo", HighlightRule.Scope.LINE, "#112233", null);
         r.setUnderline(false);
+        r.setBackground(new Color(0x3A2020), true);
+        s.darkBackgroundLightness = 12;
         s.profiles.add(new HighlightProfile("Mine", List.of(r)));
         FileEntry e = new FileEntry("/var/log/app/*.log", "Mine", "ISO-8859-1");
         e.setNewestOnly(true);
@@ -53,7 +56,10 @@ class SettingsStoreTest {
         assertEquals(HighlightRule.Scope.LINE, r2.getScope());
         assertEquals(Boolean.FALSE, r2.getUnderline());
         assertNull(r2.getBold());
-        assertNull(r2.getBackground());
+        assertEquals(new Color(0x3A2020), r2.getBackground());
+        assertTrue(r2.isBackgroundOnDark());
+        assertEquals(false, r2.isForegroundOnDark());
+        assertEquals(12, t.darkBackgroundLightness);
         FileEntry e2 = t.fileSets.getFirst().getFiles().getFirst();
         assertTrue(e2.isNewestOnly());
         assertEquals("error -heartbeat", t.filter.text);

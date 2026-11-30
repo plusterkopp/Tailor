@@ -158,6 +158,49 @@ class LogFileTest {
     }
 
     @Test
+    void readsLinesOfMegabytesWhenTheLimitAllows() throws IOException {
+        Path p = dir.resolve("huge.log");
+        String huge = "a".repeat(3_000_000);
+        Files.writeString(p, "first\n" + huge + "\nlast");
+        try (LogFile f = new LogFile(p)) {
+            f.setMaxLineBytes(8 << 20);
+            f.poll();
+            LineIndex idx = f.index();
+            assertEquals(huge, f.line(idx, 1));
+            assertEquals(-1, f.block(idx, 0).truncatedLength(1));
+            List<Integer> lengths = new ArrayList<>();
+            f.forEachLine(idx, 0, 3, (n, text) -> lengths.add(text.length()), () -> false);
+            assertEquals(List.of(5, 3_000_000, 4), lengths);
+            f.setMaxLineBytes(1 << 20);
+            assertEquals(1 << 20, f.line(idx, 1).length());
+            assertEquals(3_000_000, f.block(idx, 0).truncatedLength(1));
+        }
+    }
+
+    @Test
+    void streamsLongLinesWithoutAnIndexGrowingTheBuffer() throws IOException {
+        Path p = dir.resolve("stream.log");
+        String huge = "b".repeat(3_000_000);
+        Files.writeString(p, "x\n" + huge + "\ny\n");
+        long size = Files.size(p);
+        for (int max : new int[]{8 << 20, 1 << 20}) {
+            List<String> got = new ArrayList<>();
+            List<Long> full = new ArrayList<>();
+            try (var ch = java.nio.channels.FileChannel.open(p)) {
+                LineReader.read(ch, TextEncoding.UTF8, 0, size, 0, 10, max, null, (n, buf, off, len, fl) -> {
+                    got.add(new String(buf, off, len, StandardCharsets.UTF_8));
+                    full.add(fl);
+                    return true;
+                }, () -> false);
+            }
+            assertEquals(3, got.size());
+            assertEquals(Math.min(max, huge.length()), got.get(1).length());
+            assertEquals(List.of(1L, 3_000_000L, 1L), full);
+            assertEquals("y", got.get(2));
+        }
+    }
+
+    @Test
     void stopsAtNulPaddingAndContinuesWhenFilledIn() throws IOException {
         Path p = dir.resolve("iis.log");
         try (RandomAccessFile raf = new RandomAccessFile(p.toFile(), "rw")) {

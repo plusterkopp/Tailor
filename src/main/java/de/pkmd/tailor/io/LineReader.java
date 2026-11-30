@@ -9,6 +9,7 @@ import java.util.function.BooleanSupplier;
 /**
  * Streams lines out of a byte range of a file with bounded memory.
  * Lines longer than {@code maxLineBytes} are delivered truncated, together with their full length.
+ * The buffer starts small and grows only as far as the longest line read needs.
  */
 final class LineReader {
 
@@ -43,8 +44,9 @@ final class LineReader {
         final int u = enc.unitSize();
         maxLineBytes = Math.max(u, maxLineBytes - maxLineBytes % u);
         long range = end - start;
-        int cap = (int) Math.min(Math.max(MIN_BUFFER, 2L * maxLineBytes + u), Math.max(range + u, 16));
-        byte[] buf = new byte[cap];
+        // a line up to maxLineBytes, plus room to see that it continues
+        long maxCap = Math.min((long) maxLineBytes + MIN_BUFFER + u, Math.max(range + u, 16));
+        byte[] buf = new byte[(int) Math.min(MIN_BUFFER, maxCap)];
         int bufLen = 0;
         int lineStart = 0;
         int scan = 0;
@@ -152,6 +154,9 @@ final class LineReader {
                 scan -= lineStart;
                 bufOff += lineStart;
                 lineStart = 0;
+            }
+            if (bufLen == buf.length && buf.length < maxCap) {
+                buf = Arrays.copyOf(buf, (int) Math.min(maxCap, 2L * buf.length));
             }
             int want = (int) Math.min(buf.length - bufLen, end - pos);
             int n = want > 0 ? ch.read(ByteBuffer.wrap(buf, bufLen, want), pos) : -1;

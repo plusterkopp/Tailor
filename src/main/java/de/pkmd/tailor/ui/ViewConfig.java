@@ -1,6 +1,8 @@
 package de.pkmd.tailor.ui;
 
+import de.pkmd.tailor.highlight.ColorAdapter;
 import de.pkmd.tailor.highlight.HighlightRule;
+import de.pkmd.tailor.highlight.Oklch;
 import de.pkmd.tailor.settings.Settings;
 
 import javax.swing.UIManager;
@@ -15,11 +17,12 @@ import java.util.Set;
  *
  * @param lineGap  extra pixels between two log lines
  * @param wrapGap  extra pixels between the rows of one wrapped log line
+ * @param colors   shows highlight colors on {@code background}
  */
 public record ViewConfig(Font font, int lineGap, int wrapGap, boolean wrap, int tabWidth, boolean lineNumbers,
                          Color foreground, Color background, Color gutterForeground, Color gutterBackground,
                          Color selection, Color currentLine, Color searchHighlight, Color bookmark,
-                         Color dimmed, int maxDisplayChars) {
+                         Color dimmed, int maxDisplayChars, ColorAdapter colors) {
 
     private static final List<String> PREFERRED_FONTS = List.of("JetBrains Mono", "Cascadia Mono", "Cascadia Code",
             "Fira Code", "Source Code Pro", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", "Liberation Mono",
@@ -30,20 +33,46 @@ public record ViewConfig(Font font, int lineGap, int wrapGap, boolean wrap, int 
     public ViewConfig withWrap(boolean w) {
         return new ViewConfig(font, lineGap, wrapGap, w, tabWidth, lineNumbers, foreground, background,
                 gutterForeground, gutterBackground, selection, currentLine, searchHighlight, bookmark, dimmed,
-                maxDisplayChars);
+                maxDisplayChars, colors);
     }
 
     public ViewConfig withLineNumbers(boolean ln) {
         return new ViewConfig(font, lineGap, wrapGap, wrap, tabWidth, ln, foreground, background,
                 gutterForeground, gutterBackground, selection, currentLine, searchHighlight, bookmark, dimmed,
-                maxDisplayChars);
+                maxDisplayChars, colors);
     }
 
-    /** Builds the configuration from the settings and the current Look and Feel colors. */
+    /**
+     * Builds the configuration from the settings and the current Look and Feel colors. In dark
+     * themes, the background has the lightness of {@link Settings#darkBackgroundLightness}.
+     */
     public static ViewConfig from(Settings s) {
-        Color fg = color(HighlightRule.parseColor(s.textForeground), "TextArea.foreground", Color.BLACK);
-        Color bg = color(HighlightRule.parseColor(s.textBackground), "TextArea.background", Color.WHITE);
-        boolean dark = luminance(bg) < 0.5;
+        return from(s, color(null, "TextArea.foreground", Color.BLACK), color(null, "TextArea.background", Color.WHITE),
+                true);
+    }
+
+    /**
+     * The configuration as it is in dark themes, whatever the current theme: for previewing the
+     * dark background. Ignores the text and background color settings.
+     */
+    static ViewConfig darkPreview(Settings s) {
+        Color themeBg = color(null, "TextArea.background", Color.WHITE);
+        if (ColorAdapter.isDark(themeBg)) {
+            return from(s, color(null, "TextArea.foreground", Color.WHITE), themeBg, false);
+        }
+        return from(s, new Color(0xDDDDDD), Color.BLACK, false);
+    }
+
+    private static ViewConfig from(Settings s, Color themeFg, Color themeBg, boolean overrides) {
+        Color fg = overrides ? HighlightRule.parseColor(s.textForeground) : null;
+        if (fg == null) {
+            fg = themeFg;
+        }
+        Color bg = overrides ? HighlightRule.parseColor(s.textBackground) : null;
+        if (bg == null) {
+            bg = ColorAdapter.isDark(themeBg) ? darkBackground(themeBg, s.darkBackgroundLightness) : themeBg;
+        }
+        boolean dark = ColorAdapter.isDark(bg);
         Color gutterBg = mix(bg, fg, 0.05);
         Color gutterFg = mix(bg, fg, 0.45);
         Color sel = color(null, "TextArea.selectionBackground", new Color(0x3874D8));
@@ -59,8 +88,20 @@ public record ViewConfig(Font font, int lineGap, int wrapGap, boolean wrap, int 
         Color bookmark = dark ? new Color(0x3D6FB5) : new Color(0x6FA0E8);
         Font font = new Font(resolveFontFamily(s.fontFamily), Font.PLAIN, s.fontSize);
         int maxChars = Math.max(1024, s.maxLineKiB * 1024);
+        ColorAdapter colors = new ColorAdapter(bg, darkReference(s.darkBackgroundLightness));
         return new ViewConfig(font, s.lineGap, s.wrapGap, s.wrap, s.tabWidth, s.showLineNumbers, fg, bg, gutterFg,
-                gutterBg, sel, current, search, bookmark, mix(bg, fg, 0.5), maxChars);
+                gutterBg, sel, current, search, bookmark, mix(bg, fg, 0.5), maxChars, colors);
+    }
+
+    /** The theme's background {@code theme} with the OKLCH lightness {@code percent}, keeping its tint. */
+    static Color darkBackground(Color theme, int percent) {
+        Oklch t = Oklch.of(theme);
+        return new Oklch(percent / 100.0, t.c(), t.h()).toColor();
+    }
+
+    /** The dark background highlight colors chosen in dark themes were chosen on, without a tint. */
+    static Color darkReference(int percent) {
+        return new Oklch(percent / 100.0, 0, 0).toColor();
     }
 
     /** The requested family if installed, else the first installed preferred monospaced font. */
@@ -97,10 +138,6 @@ public record ViewConfig(Font font, int lineGap, int wrapGap, boolean wrap, int 
         }
         Color c = UIManager.getColor(uiKey);
         return c != null ? new Color(c.getRGB()) : fallback;
-    }
-
-    static double luminance(Color c) {
-        return (0.299 * c.getRed() + 0.587 * c.getGreen() + 0.114 * c.getBlue()) / 255;
     }
 
     static Color mix(Color a, Color b, double t) {

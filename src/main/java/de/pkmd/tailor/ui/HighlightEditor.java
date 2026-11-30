@@ -1,5 +1,6 @@
 package de.pkmd.tailor.ui;
 
+import de.pkmd.tailor.highlight.ColorAdapter;
 import de.pkmd.tailor.highlight.HighlightProfile;
 import de.pkmd.tailor.highlight.HighlightRule;
 import de.pkmd.tailor.highlight.HighlightRule.Scope;
@@ -13,7 +14,6 @@ import javax.swing.ButtonGroup;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JColorChooser;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
@@ -90,14 +90,15 @@ final class HighlightEditor extends JDialog {
     private final JCheckBox caseBox = new JCheckBox("Match case");
     private final JRadioButton scopeLine = new JRadioButton("Whole line");
     private final JRadioButton scopeMatch = new JRadioButton("Matched text only");
-    private final ColorField fgField = new ColorField("Text color");
-    private final ColorField bgField = new ColorField("Background");
+    private final ColorField fgField = new ColorField("Text color", ColorDialog.Role.TEXT);
+    private final ColorField bgField = new ColorField("Background", ColorDialog.Role.BACKGROUND);
     private final JComboBox<String> boldBox = new JComboBox<>(TRI);
     private final JComboBox<String> italicBox = new JComboBox<>(TRI);
     private final JComboBox<String> underlineBox = new JComboBox<>(TRI);
     private final JComboBox<String> strikeBox = new JComboBox<>(TRI);
     private final JPanel form = new JPanel(new GridBagLayout());
 
+    private final ViewConfig viewConfig;
     private final LogView preview;
     private final JTextArea sampleArea = new JTextArea();
     private final Timer previewTimer = new Timer(150, e -> refreshPreview());
@@ -116,10 +117,11 @@ final class HighlightEditor extends JDialog {
         this.profiles = new ArrayList<>(settings.profiles.stream().map(HighlightProfile::copy).toList());
         previewTimer.setRepeats(false);
 
-        preview = new LogView(ViewConfig.from(settings).withWrap(false));
+        viewConfig = ViewConfig.from(settings);
+        preview = new LogView(viewConfig.withWrap(false));
         preview.setPreferredSize(new Dimension(700, 190));
         sampleArea.setText(String.join("\n", sample.isEmpty() ? DEFAULT_SAMPLE : sample));
-        sampleArea.setFont(ViewConfig.from(settings).font());
+        sampleArea.setFont(viewConfig.font());
         onChange(sampleArea, previewTimer::restart);
 
         JPanel content = new JPanel(new BorderLayout(8, 8));
@@ -465,8 +467,8 @@ final class HighlightEditor extends JDialog {
             regexBox.setSelected(r.isRegex());
             caseBox.setSelected(r.isCaseSensitive());
             (r.getScope() == Scope.LINE ? scopeLine : scopeMatch).setSelected(true);
-            fgField.set(r.getForeground());
-            bgField.set(r.getBackground());
+            fgField.set(r.getForeground(), r.isForegroundOnDark());
+            bgField.set(r.getBackground(), r.isBackgroundOnDark());
             boldBox.setSelectedIndex(tri(r.getBold()));
             italicBox.setSelectedIndex(tri(r.getItalic()));
             underlineBox.setSelectedIndex(tri(r.getUnderline()));
@@ -494,8 +496,8 @@ final class HighlightEditor extends JDialog {
         rule.setRegex(regexBox.isSelected());
         rule.setCaseSensitive(caseBox.isSelected());
         rule.setScope(scopeLine.isSelected() ? Scope.LINE : Scope.MATCH);
-        rule.setForeground(fgField.get());
-        rule.setBackground(bgField.get());
+        rule.setForeground(fgField.get(), fgField.chosenOnDark());
+        rule.setBackground(bgField.get(), bgField.chosenOnDark());
         rule.setBold(tri(boldBox.getSelectedIndex()));
         rule.setItalic(tri(italicBox.getSelectedIndex()));
         rule.setUnderline(tri(underlineBox.getSelectedIndex()));
@@ -523,7 +525,7 @@ final class HighlightEditor extends JDialog {
     }
 
     private void refreshPreview() {
-        preview.setHighlighter(Highlighter.compile(profile));
+        preview.setHighlighter(Highlighter.compile(profile, viewConfig.colors()));
         preview.setSource(LineSource.of(List.of(sampleArea.getText().split("\\R", -1))), true);
     }
 
@@ -602,16 +604,16 @@ final class HighlightEditor extends JDialog {
         }
     }
 
-    /** Renders the rule name in the rule's own style. */
-    private static final class StyleRenderer extends DefaultTableCellRenderer {
+    /** Renders the rule name in the rule's own style, with the colors as the log view shows them. */
+    private final class StyleRenderer extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean focus, int r,
                                                        int c) {
             HighlightRule rule = (HighlightRule) v;
             super.getTableCellRendererComponent(t, rule.getName(), sel, focus, r, c);
             if (!sel) {
-                Color bg = rule.getBackground();
-                Color fg = rule.getForeground();
+                Color bg = viewConfig.colors().background(rule.getBackground(), rule.isBackgroundOnDark());
+                Color fg = viewConfig.colors().text(rule.getForeground(), rule.isForegroundOnDark());
                 setBackground(bg != null ? bg : t.getBackground());
                 setForeground(fg != null ? fg : t.getForeground());
             }
@@ -659,16 +661,22 @@ final class HighlightEditor extends JDialog {
         }
     }
 
-    /** Optional color: a checkbox ("set") and a swatch button opening a color chooser. */
-    private static final class ColorField extends JPanel {
+    /**
+     * Optional color: a checkbox ("set") and a swatch button opening a color chooser. Shows the
+     * color as the log view does; keeps it as chosen, with the kind of background it was chosen on.
+     */
+    private final class ColorField extends JPanel {
         private final JCheckBox set = new JCheckBox("set");
         private final JButton choose = new JButton("Choose…");
         private final String title;
+        private final ColorDialog.Role role;
         private Color color;
+        private boolean onDark;
         private Runnable listener = () -> { };
 
-        ColorField(String title) {
+        ColorField(String title, ColorDialog.Role role) {
             this.title = title;
+            this.role = role;
             setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
             add(set);
             add(Box.createHorizontalStrut(8));
@@ -692,19 +700,31 @@ final class HighlightEditor extends JDialog {
         }
 
         private void pick() {
-            Color c = JColorChooser.showDialog(this, title, color != null ? color : Color.WHITE);
+            Color now = shown(color);
+            ColorField other = role == ColorDialog.Role.TEXT ? bgField : fgField;
+            Color c = ColorDialog.show(this, title, now, role, other.shown(other.get()), viewConfig);
             if (c != null) {
-                color = new Color(c.getRGB());
+                if (!c.equals(now)) {
+                    color = c;
+                    onDark = viewConfig.colors().isDark();
+                }
                 set.setSelected(true);
             }
+        }
+
+        /** {@code c}, chosen on the background this field's color was chosen on, as the log view shows it. */
+        private Color shown(Color c) {
+            ColorAdapter a = viewConfig.colors();
+            return role == ColorDialog.Role.TEXT ? a.text(c, onDark) : a.background(c, onDark);
         }
 
         void onChange(Runnable r) {
             listener = r;
         }
 
-        void set(Color c) {
+        void set(Color c, boolean chosenOnDark) {
             color = c;
+            onDark = chosenOnDark;
             set.setSelected(c != null);
             update();
         }
@@ -713,10 +733,17 @@ final class HighlightEditor extends JDialog {
             return set.isSelected() ? color : null;
         }
 
+        boolean chosenOnDark() {
+            return onDark;
+        }
+
         private void update() {
-            Color c = set.isSelected() ? color : null;
+            Color c = shown(get());
             choose.setIcon(Icons.swatch(c, 28, 14));
             choose.setText(c == null ? "inherit" : HighlightRule.formatColor(c));
+            choose.setToolTipText(c == null || c.equals(get()) ? null
+                    : "Chosen as " + HighlightRule.formatColor(get()) + " on a " + (onDark ? "dark" : "light")
+                    + " background, adapted to this one");
         }
 
         @Override

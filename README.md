@@ -11,11 +11,28 @@ Java 21, Swing + FlatLaf, no native code.
   handle that is closed after 1.5 s idle.
 - **Large files** (tested with 5 GB): a sparse line index (one offset per 64 lines, ~6 MB for
   50 M lines) lets you jump anywhere instantly. Lines longer than 256 KB are recorded in the index and
-  skipped by seeking. Very long lines are shown truncated, with a marker.
+  skipped by seeking.
+- **Long lines** (tested with 40 MB): only the visible part of a line is laid out, so a 30 MB line
+  scrolls like any other. Wrapped, you page and scroll through its rows (the scrollbar moves within
+  it too); unwrapped, Ctrl+→ goes to its end. Find jumps to matches inside it. Lines longer than the
+  maximum line length (default 1 MiB, up to 1 GiB) are shown truncated, with a marker.
 - **Highlighting** with regex or literal rules in named profiles. Each attribute (text color, background,
   bold, italic, underline, strikethrough) is optional and inherited from the layer below:
   view defaults → line rules (whole line) → match rules (matched text). So a line rule can color
   error lines while a match rule makes just the keyword bold. Rule editor with live preview.
+  Rules apply to the whole line however long it is. On lines over 16 K characters, they are matched
+  in the background, one rule per core at a time: the line shows right away, highlighted as far as
+  the rules can tell from around what is visible, and gets the full highlighting when the scans are
+  done (40 rules on a 32 MB line: under a second). The scans stop as soon as the line is scrolled
+  out of sight and pick up where they were when it comes back.
+- **Highlight colors follow light and dark.** Each color remembers whether it was chosen on a light
+  or a dark background. On the other kind it keeps its OKLCH hue and gets the lightness at which it
+  stands out from the background as much as where it was chosen (WCAG contrast, at least 4.5:1 for
+  text): dark red text on white becomes light red text on dark, a pale band a dim one. How dark the
+  dark background gets is a setting (OKLCH lightness, default 25 %). The color dialog has an OKLCH
+  section (lightness, chroma and hue on gradient bars, hatched where screens cannot show the color)
+  and shows the color on the current background next to its adapted version on the other kind,
+  with the text contrast of both.
 - **Filter pane** below the tabs: only lines matching a query (or, inverted, not matching), with their
   original line numbers; keeps up as the file grows; clicking a line moves the main view there.
   The query belongs to the window and stays as it is when switching tabs; each tab keeps its own
@@ -39,7 +56,9 @@ Java 21, Swing + FlatLaf, no native code.
 - **State**: open files with their follow mode, position and bookmarks, the filter and find
   queries, query history and window geometry are restored on the next start (autosaved every 30 s).
   Settings export/import (selectively: profiles, file sets, general settings, history).
-- Drag and drop of files onto the window; light and dark themes.
+- Drag and drop of files onto the window; light and dark themes. The toolbar icons are drawn in
+  code (no image files, sharp at any scale): open, file sets, wrap, find and filter in the theme's
+  icon colors, follow and highlight rules in their own colors in every theme.
 
 ## Build and run
 
@@ -62,7 +81,7 @@ Tests: `mvn test`; the 5 GB sparse-file test runs with `mvn test -Dtailor.largeT
 |---|---|
 | ↑ / ↓, Ctrl+↑ / Ctrl+↓ | move current line / scroll one row |
 | PgUp / PgDn, Home / End | page / start, end of file (End starts following) |
-| ← / →, Shift+wheel | scroll horizontally (no wrap) |
+| ← / →, Shift+wheel, Ctrl+← / Ctrl+→ | scroll horizontally, to the start / end of the line (no wrap) |
 | Ctrl+F, F3 / Shift+F3 | find, next / previous |
 | Ctrl+Shift+F | filter pane |
 | Alt+↓ / Alt+↑ | next / previous line colored by a line rule |
@@ -79,6 +98,32 @@ Tests: `mvn test`; the 5 GB sparse-file test runs with `mvn test -Dtailor.largeT
   contents stay consistent while the file grows. Decoded 64-line blocks are cached (LRU, by size).
 - `ui.LogView` is a virtual view: the scroll position is (line, wrapped row), only visible lines are
   read, highlighted and laid out (`java.awt.font.TextLayout`), layouts are cached.
+- Lines over 2048 characters (`ui.LongLineLayout`) are not laid out as a whole: laying out text costs
+  ~0.5 µs per character, wrapping it more (a 4 M character line took 14 s). Instead the line is
+  measured with cached glyph advances to find its row breaks (after whitespace, else between
+  characters); rows, or 256-character pieces of an unwrapped line, are laid out when painted, and
+  match rules run on 16 K chunks as needed. For a 32 MB line: ~200 ms to read and measure it, then
+  10–50 ms per page; raising the limit with such lines open takes ~0.2 s.
+- Highlighting long lines exactly (`highlight.LongLineHighlight`, `highlight.MatchScan`): a background
+  scan per rule goes through the line as `Matcher.find()` does from its start and keeps, per 16 K
+  chunk, the match covering the chunk start and the count and a hash of the matches starting in it.
+  Painting a chunk then searches only from the end of that match to the start of the one covering
+  the next chunk, which gives the same matches as a search from the start of the line; the count and
+  hash catch the rare patterns where the limit makes a difference (possessive or atomic parts), and
+  the chunk is searched again without it. Until a scan is done, its rule is applied from a search
+  around the chunk (line rules: from the first 64 K characters). Scans run on a pool of cores − 1
+  threads and only while their line is painted; they stop by the text they read throwing, checked
+  every 64 K positions (2 % slower than a plain string). Case-insensitive literals, which most
+  rules are, are searched for case-folded in the case-folded text, so that Java uses Boyer-Moore:
+  20–40 ms instead of 120–150 ms per 32 MB. With 40 rules (30 literals, 5 regexes, 5 line rules)
+  a 32 MB line is complete after 0.8 s on 15 threads, 2.6 s of CPU in all.
+- Adapting colors (`highlight.Oklch`, `highlight.ColorAdapter`): a color chosen on light (white)
+  shown on dark, or the other way round, is solved for the OKLCH lightness at which its WCAG
+  contrast to the new background equals the old one, on the other side of the background, by
+  bisection. Text keeps its chroma relative to the most sRGB has at the new lightness (vivid stays
+  vivid, and comes back as vivid); backgrounds keep their chroma (pale stays muted). Colors outside
+  sRGB lose chroma, not lightness or hue. Highlighters are compiled with the adapted colors when the
+  theme or settings change, so painting costs nothing extra.
 - Measured on a 1 GB / 10 M line log (page cache hot): fetching the 60 visible lines at a random
   position 0.04 ms, a full 1400×900 frame after a random jump 2.8 ms median, wheel scrolling 0.7 ms
   per frame, filter scan 2.9 s/GB. I/O is ~1.5 % of a frame, so memory mapping would not help

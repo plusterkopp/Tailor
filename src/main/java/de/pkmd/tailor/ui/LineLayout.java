@@ -1,202 +1,212 @@
 package de.pkmd.tailor.ui;
 
 import de.pkmd.tailor.highlight.Highlighter;
-import de.pkmd.tailor.highlight.Highlighter.Span;
+import de.pkmd.tailor.highlight.LongLineHighlight;
 import de.pkmd.tailor.highlight.TextStyle;
 
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.font.LineBreakMeasurer;
 import java.awt.font.TextAttribute;
 import java.awt.font.TextHitInfo;
 import java.awt.font.TextLayout;
 import java.text.AttributedString;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * A log line prepared for painting: tabs expanded, control characters made visible, styles from
  * all highlight layers resolved per character, and broken into rows if wrapping.
- * Character positions are "display" indices; {@link #toOriginal}/{@link #toDisplay} convert.
+ * <p>
+ * Each row consists of one or more {@link Segment}s, a {@link TextLayout} each, placed at an x
+ * offset within the row. Character positions passed to and returned by the methods here are
+ * indices into the original line text; segments map them to their display text.
+ * <p>
+ * Lines up to {@value #LONG_LINE} characters are laid out as a whole ({@link ShortLineLayout}).
+ * Longer lines ({@link LongLineLayout}) are only measured up front; segments, and the highlighting
+ * they need, are built when they are painted, so the cost depends on what is visible, not on the
+ * length of the line. Where rules match in the whole line is found out in the background
+ * ({@link LongLineHighlight}); {@link #refresh()} takes up the results.
  */
-final class LineLayout {
+abstract sealed class LineLayout permits ShortLineLayout, LongLineLayout {
 
-    /** Background run in display coordinates. */
+    /** Lines longer than this many characters are laid out piece by piece. */
+    static final int LONG_LINE = 2048;
+
+    /** Background run in the local display coordinates of a segment. */
     record Background(int start, int end, Color color) {
     }
-
-    final String text;
-    final String display;
-    /** Display index → original index, null if identical. */
-    private final int[] d2o;
-    /** Original index → display index (length text.length()+1), null if identical. */
-    private final int[] o2d;
-    /** Display length belonging to the line itself (excluding a truncation marker). */
-    final int contentLength;
-    /** Combined style of the line rules, or null. */
-    final TextStyle lineStyle;
-    final Color lineBackground;
-    final List<Background> backgrounds;
-    final TextLayout[] rows;
-    final int[] rowStart;
-    final float width;
-
-    private LineLayout(String text, String display, int[] d2o, int[] o2d, int contentLength, TextStyle lineStyle,
-                       List<Background> backgrounds, TextLayout[] rows, int[] rowStart) {
-        this.text = text;
-        this.display = display;
-        this.d2o = d2o;
-        this.o2d = o2d;
-        this.contentLength = contentLength;
-        this.lineStyle = lineStyle;
-        this.lineBackground = lineStyle == null ? null : lineStyle.background();
-        this.backgrounds = backgrounds;
-        this.rows = rows;
-        this.rowStart = rowStart;
-        float w = 0;
-        for (TextLayout r : rows) {
-            if (r != null) {
-                w = Math.max(w, r.getAdvance());
-            }
-        }
-        this.width = w;
-    }
-
-    int rowCount() {
-        return rows.length;
-    }
-
-    int rowEnd(int r) {
-        return r + 1 < rowStart.length ? rowStart[r + 1] : display.length();
-    }
-
-    int toDisplay(int orig) {
-        orig = Math.max(0, Math.min(orig, text.length()));
-        int d = o2d == null ? orig : o2d[orig];
-        return Math.min(d, contentLength);
-    }
-
-    int toOriginal(int disp) {
-        if (disp >= contentLength) {
-            return text.length();
-        }
-        disp = Math.max(0, disp);
-        return d2o == null ? Math.min(disp, text.length()) : d2o[disp];
-    }
-
-    /** Display index of the insertion point nearest to {@code x} in row {@code r}. */
-    int hitTest(int r, float x) {
-        TextLayout tl = rows[r];
-        if (tl == null) {
-            return rowStart[r];
-        }
-        TextHitInfo hit = tl.hitTestChar(x, 0);
-        return rowStart[r] + hit.getInsertionIndex();
-    }
-
-    // ------------------------------------------------------------------ construction
 
     /** Everything needed to lay out lines; one instance per view state. */
     record Params(ViewConfig cfg, FontSet fonts, Highlighter highlighter, Pattern search, float wrapWidth) {
     }
 
-    private static final int STYLE_PLAIN = 0;
+    /** A laid-out part of a row: its text, where it is placed, and which characters it shows. */
+    static final class Segment {
+        /** Null if there is nothing to draw. */
+        final TextLayout layout;
+        /** Offset from the start of the row. */
+        final double x;
+        /** Original character range shown, {@code [start, end)}. */
+        final int start;
+        final int end;
+        final List<Background> backgrounds;
+        /** (index - origBase) → display index, null if identical. */
+        private final int[] o2d;
+        /** Display index → index - origBase, null if identical. */
+        private final int[] d2o;
+        private final int origBase;
+        /** Display index of the segment's first character. */
+        private final int dispBase;
+        /** Display index at which the line content ends (a truncation marker may follow). */
+        private final int dispContentEnd;
+        /** Number of characters in {@link #layout}. */
+        private final int length;
+
+        Segment(TextLayout layout, double x, int start, int end, List<Background> backgrounds, int[] o2d, int[] d2o,
+                int origBase, int dispBase, int dispContentEnd, int length) {
+            this.layout = layout;
+            this.x = x;
+            this.start = start;
+            this.end = end;
+            this.backgrounds = backgrounds;
+            this.o2d = o2d;
+            this.d2o = d2o;
+            this.origBase = origBase;
+            this.dispBase = dispBase;
+            this.dispContentEnd = dispContentEnd;
+            this.length = length;
+        }
+
+        /** Character index in {@link #layout} for an original index, clamped to this segment's content. */
+        int toLocal(int index) {
+            int o = Math.max(start, Math.min(index, end)) - origBase;
+            int d = o2d == null ? o : o2d[Math.min(o, o2d.length - 1)];
+            d = Math.min(d, dispContentEnd);
+            return Math.max(0, Math.min(d - dispBase, length));
+        }
+
+        /** Original index for a character index in {@link #layout}. */
+        int toOriginal(int local) {
+            int d = local + dispBase;
+            if (d >= dispContentEnd) {
+                return end;
+            }
+            int o = d2o == null ? d : d2o[Math.max(0, Math.min(d, d2o.length - 1))];
+            return Math.max(start, Math.min(o + origBase, end));
+        }
+
+        double advance() {
+            return layout == null ? 0 : layout.getAdvance();
+        }
+    }
+
+    final String text;
+    /** Combined style of the line rules, or null. */
+    TextStyle lineStyle;
+    Color lineBackground;
+
+    LineLayout(String text, TextStyle lineStyle) {
+        this.text = text;
+        setLineStyle(lineStyle);
+    }
+
+    final void setLineStyle(TextStyle style) {
+        lineStyle = style;
+        lineBackground = style == null ? null : style.background();
+    }
+
+    /** Highlighting still being worked out in the background, or null. */
+    LongLineHighlight highlight() {
+        return null;
+    }
+
+    /** Takes up what background highlighting found since; true if anything may look different. */
+    boolean refresh() {
+        return false;
+    }
 
     static LineLayout build(String text, long truncatedLength, Params p) {
-        ViewConfig cfg = p.cfg();
-        // 1. display text
-        String src = text.length() > cfg.maxDisplayChars() ? cut(text, cfg.maxDisplayChars()) : text;
-        StringBuilder sb = null;
-        int[] d2o = null;
-        int[] o2d = null;
-        boolean hasTab = false;
-        boolean hasCtl = false;
-        for (int i = 0; i < src.length(); i++) {
-            char c = src.charAt(i);
-            if (c == '\t') {
-                hasTab = true;
-            } else if (c < 0x20 || c == 0x7F) {
-                hasCtl = true;
-            }
-        }
-        String display = src;
-        if (hasTab || hasCtl) {
-            sb = new StringBuilder(src.length() + 16);
-            if (hasTab) {
-                d2o = new int[src.length() * Math.max(1, cfg.tabWidth()) + 1];
-                o2d = new int[text.length() + 1];
-            }
-            int col = 0;
-            for (int i = 0; i < src.length(); i++) {
-                char c = src.charAt(i);
-                if (o2d != null) {
-                    o2d[i] = sb.length();
-                }
-                if (c == '\t') {
-                    int n = cfg.tabWidth() - col % cfg.tabWidth();
-                    for (int k = 0; k < n; k++) {
-                        d2o[sb.length()] = i;
-                        sb.append(' ');
-                    }
-                    col += n;
-                    continue;
-                }
-                if (d2o != null) {
-                    d2o[sb.length()] = i;
-                }
-                sb.append(c < 0x20 ? (char) (0x2400 + c) : c == 0x7F ? '␡' : c);
-                col++;
-            }
-            if (o2d != null) {
-                for (int i = src.length(); i <= text.length(); i++) {
-                    o2d[i] = sb.length();
-                }
-            }
-            display = sb.toString();
-        }
-        int contentLength = display.length();
+        int max = p.cfg().maxDisplayChars();
+        String src = text.length() > max ? cut(text, max) : text;
         String marker = null;
         if (truncatedLength > 0 || src.length() < text.length()) {
             long full = truncatedLength > 0 ? truncatedLength : text.length();
             marker = "  … [line truncated, " + Format.bytes(full) + "]";
-            display = display + marker;
         }
+        return src.length() > LONG_LINE
+                ? new LongLineLayout(text, src, marker, p)
+                : ShortLineLayout.build(text, src, marker, p);
+    }
 
-        // 2. styles per character, bottom layer first
-        Highlighter.LineHighlight hl = p.highlighter().apply(src);
-        TextStyle lineStyle = hl.lineStyle();
-        int n = display.length();
-        TextStyle[] styles = new TextStyle[n];
-        TextStyle base = lineStyle != null ? lineStyle : TextStyle.EMPTY;
-        java.util.Arrays.fill(styles, 0, contentLength, base);
-        for (Span s : hl.spans()) {
-            paint(styles, s.style(), map(o2d, s.start(), contentLength), map(o2d, s.end(), contentLength));
-        }
-        if (p.search() != null) {
-            TextStyle searchStyle = TextStyle.colors(Color.BLACK, p.cfg().searchHighlight());
-            Matcher m = p.search().matcher(src);
-            int count = 0;
-            while (count < 5000 && m.find()) {
-                if (m.end() > m.start()) {
-                    paint(styles, searchStyle, map(o2d, m.start(), contentLength), map(o2d, m.end(), contentLength));
-                    count++;
-                }
-            }
-        }
-        TextStyle markerStyle = new TextStyle(cfg.dimmed(), null, null, true, null, null);
-        java.util.Arrays.fill(styles, contentLength, n, markerStyle);
+    abstract int rowCount();
 
-        // 3. attributed text and background runs
-        List<Background> backgrounds = new ArrayList<>();
-        Color lineBg = lineStyle == null ? null : lineStyle.background();
-        if (n == 0) {
-            return new LineLayout(text, display, d2o, o2d, contentLength, lineStyle, backgrounds,
-                    new TextLayout[]{null}, new int[]{0});
+    /** First original index shown in row {@code r}. */
+    abstract int rowStart(int r);
+
+    /** End (exclusive) of the original range shown in row {@code r}. */
+    abstract int rowEnd(int r);
+
+    /** Row showing the original index (the start of a row belongs to that row). */
+    abstract int rowOf(int index);
+
+    /** Segments of row {@code r} intersecting {@code [x0, x1)} (relative to the row start), in order. */
+    abstract List<Segment> segments(int r, double x0, double x1);
+
+    /** Segment of row {@code r} that shows the original index, or the nearest one. */
+    abstract Segment segmentAt(int r, int index);
+
+    /** Segment of row {@code r} at {@code x}, or the nearest one. */
+    abstract Segment segmentAtX(int r, double x);
+
+    /** Width of row {@code r}, including a truncation marker. */
+    abstract double rowWidth(int r);
+
+    /** Width of the widest row. */
+    abstract double width();
+
+    /** Original index of the insertion point nearest to {@code x} in row {@code r}. */
+    final int hitTest(int r, double x) {
+        Segment s = segmentAtX(r, x);
+        if (s.layout == null) {
+            return s.start;
         }
+        TextHitInfo hit = s.layout.hitTestChar((float) (x - s.x), 0);
+        return s.toOriginal(hit.getInsertionIndex());
+    }
+
+    /** X position (relative to the row start) of the original index in row {@code r}. */
+    final double caretX(int r, int index) {
+        Segment s = segmentAt(r, index);
+        if (s.layout == null) {
+            return s.x;
+        }
+        int local = Math.min(s.toLocal(index), s.layout.getCharacterCount());
+        return s.x + s.layout.getCaretInfo(TextHitInfo.leading(local))[0];
+    }
+
+    // ------------------------------------------------------------------ shared construction helpers
+
+    static TextStyle markerStyle(ViewConfig cfg) {
+        return new TextStyle(cfg.dimmed(), null, null, true, null, null);
+    }
+
+    static TextStyle searchStyle(ViewConfig cfg) {
+        return TextStyle.colors(Color.BLACK, cfg.searchHighlight());
+    }
+
+    /** Display character for {@code c}: control characters become their Unicode control pictures. */
+    static char visible(char c) {
+        return c < 0x20 ? (char) (0x2400 + c) : c == 0x7F ? '␡' : c;
+    }
+
+    /**
+     * Text with fonts and colors for each run of equal style, and the background runs that differ
+     * from the line background (added to {@code backgrounds}).
+     */
+    static AttributedString attributed(String display, TextStyle[] styles, Color lineBg, FontSet fonts,
+                                       ViewConfig cfg, List<Background> backgrounds) {
         AttributedString as = new AttributedString(display);
-        FontSet fonts = p.fonts();
+        int n = display.length();
         int runStart = 0;
         TextStyle runStyle = styles[0];
         int runFont = fonts.fontFor(display.codePointAt(0));
@@ -219,31 +229,12 @@ final class LineLayout {
             }
             i += Character.charCount(cp);
         }
-
-        // 4. rows
-        TextLayout[] rows;
-        int[] rowStart;
-        if (p.wrapWidth() > 0) {
-            List<TextLayout> rl = new ArrayList<>();
-            List<Integer> rs = new ArrayList<>();
-            LineBreakMeasurer lbm = new LineBreakMeasurer(as.getIterator(), fonts.frc);
-            float w = Math.max(p.wrapWidth(), fonts.digitWidth * 4);
-            while (lbm.getPosition() < n) {
-                rs.add(lbm.getPosition());
-                rl.add(lbm.nextLayout(w));
-            }
-            rows = rl.toArray(new TextLayout[0]);
-            rowStart = rs.stream().mapToInt(Integer::intValue).toArray();
-        } else {
-            rows = new TextLayout[]{new TextLayout(as.getIterator(), fonts.frc)};
-            rowStart = new int[]{0};
-        }
-        return new LineLayout(text, display, d2o, o2d, contentLength, lineStyle, backgrounds, rows, rowStart);
+        return as;
     }
 
     private static void applyRun(AttributedString as, int start, int end, TextStyle st, int fontIdx, FontSet fonts,
                                  ViewConfig cfg) {
-        int style = STYLE_PLAIN;
+        int style = Font.PLAIN;
         if (st.isBold()) {
             style |= Font.BOLD;
         }
@@ -262,7 +253,7 @@ final class LineLayout {
     }
 
     /** Puts {@code layer} on top of {@code styles[from, to)}, sharing results for equal inputs. */
-    private static void paint(TextStyle[] styles, TextStyle layer, int from, int to) {
+    static void paint(TextStyle[] styles, TextStyle layer, int from, int to) {
         TextStyle lastBelow = null;
         TextStyle lastResult = null;
         for (int i = from; i < to; i++) {
@@ -273,13 +264,6 @@ final class LineLayout {
             }
             styles[i] = lastResult;
         }
-    }
-
-    private static int map(int[] o2d, int orig, int contentLength) {
-        if (o2d != null) {
-            orig = o2d[Math.min(orig, o2d.length - 1)];
-        }
-        return Math.min(orig, contentLength);
     }
 
     private static String cut(String s, int max) {

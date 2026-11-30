@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,5 +84,17 @@ class HighlighterTest {
         Highlighter h = Highlighter.compile(new HighlightProfile("p", List.of(r)));
         assertEquals(1, h.apply("xa.bx").spans().size());
         assertEquals(0, h.apply("xaxbx").spans().size());
+    }
+
+    @Test
+    void lineRulesLookAtTheWholeLine() {
+        HighlightRule red = new HighlightRule("e", "ERROR", Scope.LINE, null, "#FFCCCC");
+        Highlighter h = Highlighter.compile(new HighlightProfile("p", List.of(red)));
+        String pad = "x".repeat(200_000);
+        assertNotNull(h.lineStyle("ERROR " + pad));
+        assertNotNull(h.lineStyle(pad + " ERROR"));
+        assertTrue(h.matchesLineRule(pad + " ERROR"));
+        assertFalse(h.matchesLineRule(pad));
+        assertNull(h.lineStyle(pad));
     }
 }

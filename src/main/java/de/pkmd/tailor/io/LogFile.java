@@ -67,6 +67,8 @@ public final class LogFile implements AutoCloseable {
     private static final int CHUNK = 1 << 20;
     private static final long PUBLISH_EVERY = 32L << 20;
     private static final long CACHE_CHAR_BUDGET = 24L << 20;
+    /** Share of the heap that cached lines may take, when long lines need more than the budget. */
+    private static final long CACHE_HEAP_DIVISOR = 16;
     static final long IDLE_CLOSE_MS = 1500;
     private static final ThreadLocal<ByteBuffer> SCAN_BUFFER =
             ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(CHUNK).order(ByteOrder.LITTLE_ENDIAN));
@@ -76,6 +78,7 @@ public final class LogFile implements AutoCloseable {
     private final AtomicBoolean busy = new AtomicBoolean();
     private final Map<Integer, Block> cache = new LinkedHashMap<>(256, 0.75f, true);
     private long cacheChars;
+    private long cacheBudget = CACHE_CHAR_BUDGET;
 
     /** Read handle shared by concurrent readers; reference counted so it can be retired safely. */
     private static final class Handle {
@@ -176,9 +179,17 @@ public final class LogFile implements AutoCloseable {
         return forcedCharset;
     }
 
+    /**
+     * Lines longer than this are read only up to this length. The block cache grows with it, so
+     * that a few blocks with lines of maximum length fit.
+     */
     public void setMaxLineBytes(int max) {
         if (max != maxLineBytes) {
             maxLineBytes = max;
+            synchronized (cache) {
+                cacheBudget = Math.max(CACHE_CHAR_BUDGET,
+                        Math.min(Runtime.getRuntime().maxMemory() / CACHE_HEAP_DIVISOR, 3L * max));
+            }
             clearCache();
         }
     }
@@ -473,7 +484,7 @@ public final class LogFile implements AutoCloseable {
                 }
                 cacheChars += chars(blk);
                 var it = cache.values().iterator();
-                while (cacheChars > CACHE_CHAR_BUDGET && cache.size() > 1 && it.hasNext()) {
+                while (cacheChars > cacheBudget && cache.size() > 1 && it.hasNext()) {
                     cacheChars -= chars(it.next());
                     it.remove();
                 }

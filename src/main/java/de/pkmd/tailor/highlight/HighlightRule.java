@@ -10,7 +10,8 @@ import java.util.regex.PatternSyntaxException;
  * <p>
  * Every style attribute is optional (null colors, null flags) and then inherited from the layer
  * below, see {@link Highlighter}. Mutable bean so it can be edited in the GUI and serialized as
- * JSON; colors are "#RRGGBB" strings.
+ * JSON; colors are "#RRGGBB" strings. Each color remembers whether it was chosen on a dark
+ * background; on the other kind of background it is shown adapted, see {@link ColorAdapter}.
  */
 public final class HighlightRule {
 
@@ -37,6 +38,9 @@ public final class HighlightRule {
     private Scope scope = Scope.MATCH;
     private String foreground;
     private String background;
+    /** The colors were chosen on a dark background; null (not written) for light. */
+    private Boolean foregroundOnDark;
+    private Boolean backgroundOnDark;
     private Boolean bold;
     private Boolean italic;
     private Boolean underline;
@@ -55,6 +59,8 @@ public final class HighlightRule {
 
     public HighlightRule copy() {
         HighlightRule r = new HighlightRule(name, pattern, scope, foreground, background);
+        r.foregroundOnDark = foregroundOnDark;
+        r.backgroundOnDark = backgroundOnDark;
         r.enabled = enabled;
         r.regex = regex;
         r.caseSensitive = caseSensitive;
@@ -87,8 +93,15 @@ public final class HighlightRule {
         }
     }
 
+    /** The style with the colors as chosen. */
     public TextStyle style() {
-        return new TextStyle(parseColor(foreground), parseColor(background), bold, italic, underline, strikethrough);
+        return style(ColorAdapter.NONE);
+    }
+
+    /** The style with the colors as {@code colors} shows them. */
+    public TextStyle style(ColorAdapter colors) {
+        return new TextStyle(colors.text(getForeground(), isForegroundOnDark()),
+                colors.background(getBackground(), isBackgroundOnDark()), bold, italic, underline, strikethrough);
     }
 
     public static Color parseColor(String s) {
@@ -158,16 +171,38 @@ public final class HighlightRule {
         return parseColor(foreground);
     }
 
+    /** Sets a text color chosen on a light background. */
     public void setForeground(Color c) {
+        setForeground(c, false);
+    }
+
+    public void setForeground(Color c, boolean chosenOnDark) {
         this.foreground = formatColor(c);
+        this.foregroundOnDark = c != null && chosenOnDark ? Boolean.TRUE : null;
+    }
+
+    /** True if the text color was chosen on a dark background. */
+    public boolean isForegroundOnDark() {
+        return Boolean.TRUE.equals(foregroundOnDark);
     }
 
     public Color getBackground() {
         return parseColor(background);
     }
 
+    /** Sets a background color chosen on a light background. */
     public void setBackground(Color c) {
+        setBackground(c, false);
+    }
+
+    public void setBackground(Color c, boolean chosenOnDark) {
         this.background = formatColor(c);
+        this.backgroundOnDark = c != null && chosenOnDark ? Boolean.TRUE : null;
+    }
+
+    /** True if the background color was chosen on a dark background. */
+    public boolean isBackgroundOnDark() {
+        return Boolean.TRUE.equals(backgroundOnDark);
     }
 
     /** Tri-state: true, false, or null to inherit. */

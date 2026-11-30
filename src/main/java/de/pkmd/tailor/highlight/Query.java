@@ -6,6 +6,8 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * A line query used by find and filter, in one of three syntaxes:
  * <ul>
@@ -20,22 +22,16 @@ import java.util.regex.PatternSyntaxException;
 public final class Query {
 
     public enum Mode {
-        TEXT("Text"), SIMPLE("Simple"), REGEX("Regex");
-
-        private final String label;
-
-        Mode(String label) {
-            this.label = label;
-        }
+        TEXT, SIMPLE, REGEX;
 
         @Override
         public String toString() {
-            return label;
+            return tr("query.mode." + name());
         }
 
         public static Mode parse(String s) {
             for (Mode m : values()) {
-                if (m.name().equalsIgnoreCase(s) || m.label.equalsIgnoreCase(s)) {
+                if (m.name().equalsIgnoreCase(s)) {
                     return m;
                 }
             }
@@ -101,7 +97,7 @@ public final class Query {
     public static Query compile(String text, Mode mode, boolean matchCase) throws SyntaxException {
         int flags = matchCase ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
         if (text == null || text.isEmpty()) {
-            throw new SyntaxException("empty query");
+            throw new SyntaxException(tr("query.empty"));
         }
         try {
             return switch (mode) {
@@ -113,7 +109,8 @@ public final class Query {
                 case SIMPLE -> simple(text, flags, matchCase);
             };
         } catch (PatternSyntaxException e) {
-            throw new SyntaxException(e.getDescription() + (e.getIndex() >= 0 ? " at " + e.getIndex() : ""));
+            throw new SyntaxException(e.getIndex() >= 0 ? tr("query.at", e.getDescription(), e.getIndex())
+                    : e.getDescription());
         }
     }
 
@@ -129,7 +126,7 @@ public final class Query {
         for (Token t : tokenize(text)) {
             if (t.or()) {
                 if (required.isEmpty()) {
-                    throw new SyntaxException("“|” needs a word on both sides");
+                    throw new SyntaxException(tr("query.orNeedsWords"));
                 }
                 joinNext = true;
                 continue;
@@ -161,10 +158,10 @@ public final class Query {
             joinNext = false;
         }
         if (joinNext) {
-            throw new SyntaxException("“|” needs a word on both sides");
+            throw new SyntaxException(tr("query.orNeedsWords"));
         }
         if (required.isEmpty() && excluded.isEmpty()) {
-            throw new SyntaxException("empty query");
+            throw new SyntaxException(tr("query.empty"));
         }
         Pattern highlight = highlightParts.isEmpty() ? null
                 : Pattern.compile(String.join("|", highlightParts.stream().map(s -> "(?:" + s + ")").toList()), flags);

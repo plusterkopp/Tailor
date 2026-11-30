@@ -1,5 +1,6 @@
 package de.pkmd.tailor.settings;
 
+import de.pkmd.tailor.Messages;
 import de.pkmd.tailor.highlight.HighlightProfile;
 
 import java.util.ArrayList;
@@ -42,10 +43,14 @@ public final class Settings {
     // --- application
     /** One of {@link #THEMES}. */
     public String theme = "Light";
+    /** Language of the user interface, one of {@link Messages#LANGUAGES}; null for the system's. */
+    public String language;
     public boolean restoreSession = true;
     public String lastDirectory;
     /** Top, Bottom, Left or Right. */
     public String tabPlacement = "Top";
+    /** Width of tabs on the left or right, in unscaled pixels; 0 fits them to their titles. */
+    public int sideTabWidth;
 
     public List<HighlightProfile> profiles = new ArrayList<>();
     public List<FileSet> fileSets = new ArrayList<>();
@@ -106,6 +111,10 @@ public final class Settings {
         pollIntervalMs = clamp(pollIntervalMs, 50, 60_000);
         maxLineKiB = clamp(maxLineKiB, 1, MAX_LINE_KIB);
         darkBackgroundLightness = clamp(darkBackgroundLightness, 0, MAX_DARK_BACKGROUND_LIGHTNESS);
+        sideTabWidth = Math.max(0, sideTabWidth);
+        if (language != null && !Messages.LANGUAGES.contains(language)) {
+            language = null;
+        }
         if (theme == null || !THEMES.contains(theme)) {
             theme = "Light";
         }

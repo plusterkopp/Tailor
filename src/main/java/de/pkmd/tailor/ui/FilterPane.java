@@ -20,6 +20,8 @@ import java.awt.Component;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * The filter pane below the tabs. Its query belongs to the window, so it stays as it is when
  * switching tabs; the list below shows the matching lines of the selected tab's file.
@@ -28,16 +30,16 @@ final class FilterPane extends JPanel {
 
     private final MainFrame owner;
     private final QueryBar query;
-    private final JCheckBox invert = new JCheckBox("Invert");
+    private final JCheckBox invert = new JCheckBox(tr("filter.invert"));
     private final JLabel status = new JLabel(" ");
-    private final JLabel noTab = new JLabel("No file open", SwingConstants.CENTER);
+    private final JLabel noTab = new JLabel(tr("filter.noFile"), SwingConstants.CENTER);
     private LogTab shown;
     private Component center;
 
     FilterPane(MainFrame owner) {
         super(new BorderLayout());
         this.owner = owner;
-        query = new QueryBar(owner.settings().filterHistory, "Filter: show only lines matching …");
+        query = new QueryBar(owner.settings().filterHistory, tr("filter.placeholder"));
         noTab.setForeground(UIManager.getColor("Label.disabledForeground"));
 
         JPanel bar = new JPanel();
@@ -45,7 +47,7 @@ final class FilterPane extends JPanel {
         bar.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 1, 0, UIManager.getColor("Separator.foreground")),
                 BorderFactory.createEmptyBorder(3, 6, 3, 6)));
-        query.addTo(bar, "Filter: ");
+        query.addTo(bar, tr("filter.label") + " ");
         bar.add(Box.createHorizontalStrut(6));
         bar.add(invert);
         bar.add(Box.createHorizontalStrut(10));
@@ -54,10 +56,10 @@ final class FilterPane extends JPanel {
         bar.add(Box.createHorizontalGlue());
         JButton close = new JButton("✕");
         close.putClientProperty("JButton.buttonType", "toolBarButton");
-        close.setToolTipText("Hide filter pane (Esc)");
+        close.setToolTipText(tr("filter.close.tip"));
         close.addActionListener(e -> owner.setFilterVisible(false));
         bar.add(close);
-        invert.setToolTipText("Show the lines that do not match");
+        invert.setToolTipText(tr("filter.invert.tip"));
         add(bar, BorderLayout.NORTH);
         setCenter(noTab);
 

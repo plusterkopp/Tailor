@@ -43,6 +43,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.DoubleFunction;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * Color chooser for highlight colors. Its first section picks colors by OKLCH lightness, chroma
  * and hue; below every section, the color is shown on the current log background and, adapted
@@ -111,9 +113,9 @@ final class ColorDialog {
         protected void buildChooser() {
             setLayout(new GridBagLayout());
             setBorder(BorderFactory.createEmptyBorder(10, 10, 6, 10));
-            row(0, "Lightness", lightness, lightnessField, "%");
-            row(1, "Chroma", chroma, chromaField, "");
-            row(2, "Hue", hue, hueField, "°");
+            row(0, tr("color.lightness"), lightness, lightnessField, "%");
+            row(1, tr("color.chroma"), chroma, chromaField, "");
+            row(2, tr("color.hue"), hue, hueField, "°");
             GridBagConstraints g = new GridBagConstraints();
             g.gridx = 1;
             g.gridy = 3;
@@ -122,8 +124,7 @@ final class ColorDialog {
             g.insets = new Insets(4, 0, 0, 0);
             gamut.setForeground(UIManager.getColor("Label.disabledForeground"));
             add(gamut, g);
-            JLabel hint = new JLabel("<html><small>Lightness is even to the eye; changing it keeps the hue. "
-                    + "Chroma is how colorful, hue the angle on the color wheel.</small></html>");
+            JLabel hint = new JLabel(tr("color.hint"));
             hint.setForeground(UIManager.getColor("Label.disabledForeground"));
             g.gridy = 4;
             g.insets = new Insets(6, 0, 0, 0);
@@ -216,7 +217,7 @@ final class ColorDialog {
                 hueField.setValue(Math.round(h * 10) / 10.0);
                 Oklch o = new Oklch(l, c, h);
                 gamut.setText(o.inGamut() ? " "
-                        : String.format("Outside of what screens show (sRGB): shown with chroma %.3f", o.maxChroma()));
+                        : tr("color.outOfGamut", o.maxChroma()));
             } finally {
                 adjusting = false;
             }
@@ -412,10 +413,9 @@ final class ColorDialog {
             other = dark ? ColorAdapter.LIGHT_REFERENCE : cfg.colors().darkReference();
             here = new Sample(cfg.font());
             there = new Sample(cfg.font());
-            String otherKind = dark ? "a light background"
-                    : String.format("the dark background (%d %%)", Math.round(Oklch.of(other).l() * 100));
-            add(column("On this " + (dark ? "dark" : "light") + " background", here, hereInfo));
-            add(column("Adapted for " + otherKind, there, thereInfo));
+            add(column(tr(dark ? "color.onDark" : "color.onLight"), here, hereInfo));
+            add(column(dark ? tr("color.adaptedLight") : tr("color.adaptedDark", Math.round(Oklch.of(other).l() * 100)),
+                    there, thereInfo));
             setBorder(BorderFactory.createEmptyBorder(4, 6, 6, 6));
         }
 
@@ -446,8 +446,9 @@ final class ColorDialog {
 
         private static void info(JLabel label, Color color, Color text, Color below) {
             double contrast = Oklch.contrast(text, below);
-            label.setText(String.format("%s   text contrast %.1f:1%s", HighlightRule.formatColor(color), contrast,
-                    contrast < 3 ? "  (hard to read)" : contrast < ColorAdapter.MIN_TEXT_CONTRAST ? "  (low)" : ""));
+            label.setText(tr("color.info", HighlightRule.formatColor(color), contrast)
+                    + (contrast < 3 ? "  " + tr("color.hardToRead")
+                    : contrast < ColorAdapter.MIN_TEXT_CONTRAST ? "  " + tr("color.low") : ""));
         }
     }
 

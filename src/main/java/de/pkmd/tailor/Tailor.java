@@ -8,24 +8,16 @@ import de.pkmd.tailor.ui.Themes;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /** Entry point: {@code tailor [--config FILE] [--fileset NAME] [FILE...]}. */
 public final class Tailor {
-
-    private static final String USAGE = """
-            Usage: tailor [options] [file...]
-
-            Without files and file set, the files of the last session are reopened.
-
-            Options:
-              -s, --fileset NAME   open the saved file set NAME
-              -c, --config FILE    read and write settings in FILE instead of the user's settings
-              -h, --help           show this help
-            """;
 
     private Tailor() {
     }
@@ -38,14 +30,14 @@ public final class Tailor {
             String a = args[i];
             switch (a) {
                 case "-h", "--help" -> {
-                    System.out.print(USAGE);
+                    System.out.print(tr("cli.usage"));
                     return;
                 }
                 case "-s", "--fileset" -> fileSet = value(args, ++i, a);
                 case "-c", "--config" -> config = value(args, ++i, a);
                 default -> {
                     if (a.startsWith("-") && a.length() > 1) {
-                        System.err.println("Unknown option " + a + "\n" + USAGE);
+                        System.err.println(tr("cli.unknownOption", a) + "\n\n" + tr("cli.usage"));
                         System.exit(2);
                     }
                     files.add(Path.of(a));
@@ -61,6 +53,8 @@ public final class Tailor {
 
     private static void start(SettingsStore store, List<Path> files, String fileSet) {
         Settings settings = store.load();
+        Messages.setLanguage(settings.language);
+        Messages.swingTexts().forEach(UIManager::put);
         Themes.apply(settings.theme);
         MainFrame frame = new MainFrame(store, settings);
         frame.setVisible(true);
@@ -73,8 +67,8 @@ public final class Tailor {
             if (s.isPresent()) {
                 frame.openFileSet(s.get());
             } else {
-                JOptionPane.showMessageDialog(frame, "There is no file set named “" + fileSet + "”.",
-                        "Tailor", JOptionPane.WARNING_MESSAGE);
+                JOptionPane.showMessageDialog(frame, tr("cli.noFileSet", fileSet), "Tailor",
+                        JOptionPane.WARNING_MESSAGE);
             }
         }
         frame.openPaths(files);
@@ -82,7 +76,7 @@ public final class Tailor {
 
     private static String value(String[] args, int i, String option) {
         if (i >= args.length) {
-            System.err.println(option + " needs a value\n" + USAGE);
+            System.err.println(tr("cli.needsValue", option) + "\n\n" + tr("cli.usage"));
             System.exit(2);
         }
         return args[i];

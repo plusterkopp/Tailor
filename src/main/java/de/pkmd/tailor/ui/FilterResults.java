@@ -10,6 +10,9 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static de.pkmd.tailor.Messages.tr;
+import static de.pkmd.tailor.Messages.trn;
+
 /**
  * The lines of one tab's file matching the window's filter query (or, inverted, the others), and
  * the view listing them. Keeps up with the file as it grows: only new lines are scanned. Moving
@@ -18,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class FilterResults {
 
     private static final long PUBLISH_MS = 200;
-    private static final String EMPTY_HINT = "Enter a filter to list matching lines here.";
+    
 
     /** Matching lines of one scan state; arrays are only appended to, so snapshots stay valid. */
     private record Snapshot(long[] lines, int count, long partial) {
@@ -55,7 +58,7 @@ final class FilterResults {
         view.setHighlighter(highlighter);
         view.setBookmarksEnabled(false);
         view.setFollow(true);
-        view.setPlaceholder(EMPTY_HINT);
+        view.setPlaceholder(tr("filter.hint"));
         view.addChangeListener(this::viewChanged);
         pane = new LogViewPane(view);
     }
@@ -100,7 +103,7 @@ final class FilterResults {
             scannedQuery = null;
             view.setSearchPattern(null);
             view.setSource(LineSource.EMPTY, true);
-            view.setPlaceholder(EMPTY_HINT);
+            view.setPlaceholder(tr("filter.hint"));
             setStatus(" ");
             return;
         }
@@ -135,7 +138,7 @@ final class FilterResults {
         if (fresh || gen != scannedGeneration) {
             view.setSearchPattern(!inv ? q.highlightPattern() : null);
             view.setSource(LineSource.EMPTY, true);
-            view.setPlaceholder("Scanning …");
+            view.setPlaceholder(tr("filter.scanning"));
         }
         tab.owner().background().submit(() -> scan(id, q, inv, fresh, idx, gen));
     }
@@ -182,7 +185,7 @@ final class FilterResults {
                 scannedQuery = q;
                 scannedInvert = inv;
                 show(snap, total, total, err);
-                view.setPlaceholder("No matching lines.");
+                view.setPlaceholder(tr("filter.noMatches"));
             } else {
                 scannedQuery = null; // incomplete: start over
             }
@@ -236,12 +239,12 @@ final class FilterResults {
             }
         }, false);
         long n = view.lineCount();
-        String text = Format.count(n) + (invert ? " non-matching" : " matching") + " line" + (n == 1 ? "" : "s");
+        String text = trn(invert ? "filter.countInverted" : "filter.count", n, Format.count(n));
         if (at < total && total > 0) {
-            text += String.format("   scanning %d%%", at * 100 / total);
+            text += "   " + tr("filter.progress", (int) (at * 100 / total));
         }
         if (error != null) {
-            text += "   error: " + error;
+            text += "   " + tr("filter.error", error);
         }
         setStatus(text);
     }

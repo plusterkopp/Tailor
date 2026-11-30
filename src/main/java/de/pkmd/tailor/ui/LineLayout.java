@@ -13,6 +13,8 @@ import java.text.AttributedString;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * A log line prepared for painting: tabs expanded, control characters made visible, styles from
  * all highlight layers resolved per character, and broken into rows if wrapping.
@@ -131,7 +133,7 @@ abstract sealed class LineLayout permits ShortLineLayout, LongLineLayout {
         String marker = null;
         if (truncatedLength > 0 || src.length() < text.length()) {
             long full = truncatedLength > 0 ? truncatedLength : text.length();
-            marker = "  … [line truncated, " + Format.bytes(full) + "]";
+            marker = "  … [" + tr("line.truncated", Format.bytes(full)) + "]";
         }
         return src.length() > LONG_LINE
                 ? new LongLineLayout(text, src, marker, p)

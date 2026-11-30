@@ -10,10 +10,17 @@ import com.formdev.flatlaf.themes.FlatMacLightLaf;
 
 import javax.swing.UIManager;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /** FlatLaf look and feel selection. */
 public final class Themes {
 
     private Themes() {
+    }
+
+    /** The name of theme {@code name} (one of {@link de.pkmd.tailor.settings.Settings#THEMES}) to show. */
+    public static String displayName(String name) {
+        return tr("theme." + name.replace(' ', '_'));
     }
 
     public static void apply(String name) {

@@ -4,6 +4,8 @@ import java.awt.Color;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * One highlighting rule: a pattern plus the style applied either to the whole line
  * ({@link Scope#LINE}) or to each match within the line ({@link Scope#MATCH}).
@@ -16,17 +18,11 @@ import java.util.regex.PatternSyntaxException;
 public final class HighlightRule {
 
     public enum Scope {
-        LINE("Whole line"), MATCH("Matched text");
-
-        private final String label;
-
-        Scope(String label) {
-            this.label = label;
-        }
+        LINE, MATCH;
 
         @Override
         public String toString() {
-            return label;
+            return tr("rule.scope." + name());
         }
     }
 
@@ -83,7 +79,7 @@ public final class HighlightRule {
     /** Error message of an invalid pattern, or null if it compiles. */
     public String validate() {
         if (pattern == null || pattern.isEmpty()) {
-            return "empty pattern";
+            return tr("rule.emptyPattern");
         }
         try {
             compile();

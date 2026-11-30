@@ -20,6 +20,8 @@ import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.util.List;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * Query input shared by the find bar and the filter pane: an editable combo box with history,
  * the syntax mode (Text / Simple / Regex), "Match case", and live validation.
@@ -31,7 +33,7 @@ final class QueryBar {
     final JComboBox<String> combo = new JComboBox<>();
     final JTextField field;
     final JComboBox<Query.Mode> mode = new JComboBox<>(Query.Mode.values());
-    final JCheckBox matchCase = new JCheckBox("Match case");
+    final JCheckBox matchCase = new JCheckBox(tr("common.matchCase"));
     final JLabel error = new JLabel();
     private final List<String> history;
     private final Timer debounce;
@@ -65,10 +67,7 @@ final class QueryBar {
         });
         mode.setSelectedItem(Query.Mode.SIMPLE);
         mode.setMaximumSize(mode.getPreferredSize());
-        mode.setToolTipText("<html><b>Text</b>: the literal text<br>"
-                + "<b>Simple</b>: all words must occur &nbsp; <code>a | b</code> either &nbsp; "
-                + "<code>-word</code> exclude &nbsp; <code>\"two words\"</code> &nbsp; <code>*</code> anything<br>"
-                + "<b>Regex</b>: Java regular expression</html>");
+        mode.setToolTipText(tr("query.mode.tip"));
         error.setForeground(new Color(0xD03838));
 
         debounce = new Timer(250, e -> update());

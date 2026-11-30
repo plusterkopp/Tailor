@@ -18,6 +18,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * A log file that is followed by polling.
  * <p>
@@ -245,7 +247,7 @@ public final class LogFile implements AutoCloseable {
             return;
         }
         if (!attrs.isRegularFile()) {
-            setState(State.ERROR, "not a regular file");
+            setState(State.ERROR, tr("file.notRegular"));
             return;
         }
         Object key = attrs.fileKey();

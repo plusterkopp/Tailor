@@ -10,6 +10,7 @@ import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
+import javax.swing.UIManager;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Font;
@@ -43,6 +44,8 @@ import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
+
+import static de.pkmd.tailor.Messages.tr;
 
 /**
  * Virtual text view for arbitrarily many lines.
@@ -635,8 +638,8 @@ public final class LogView extends JComponent {
         Pos s = selStart();
         Pos e = selEnd();
         if (e.line() - s.line() > MAX_COPY_LINES) {
-            throw new IllegalStateException("Selection too large to copy (" + Format.count(e.line() - s.line())
-                    + " lines, limit " + Format.count(MAX_COPY_LINES) + ")");
+            throw new IllegalStateException(tr("copy.tooLarge", Format.count(e.line() - s.line()),
+                    Format.count(MAX_COPY_LINES)));
         }
         StringBuilder sb = new StringBuilder();
         String nl = System.lineSeparator();
@@ -931,7 +934,12 @@ public final class LogView extends JComponent {
         long n = source.lineCount();
         if (n == 0) {
             if (placeholder != null) {
-                g.setFont(cfg.font().deriveFont(Font.ITALIC));
+                Font f = cfg.font().deriveFont(Font.ITALIC);
+                if (f.canDisplayUpTo(placeholder) >= 0) {
+                    // a script the log font lacks, e.g. Thai: the user interface font falls back to one having it
+                    f = UIManager.getFont("Label.font").deriveFont(Font.ITALIC, f.getSize2D());
+                }
+                g.setFont(f);
                 g.setColor(cfg.dimmed());
                 g.drawString(placeholder, tx, fs.baseline + 4);
             }

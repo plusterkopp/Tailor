@@ -20,7 +20,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
-import javax.swing.UIManager;
 import javax.swing.table.AbstractTableModel;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -29,6 +28,8 @@ import java.awt.GridLayout;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+
+import static de.pkmd.tailor.Messages.tr;
 
 /** Create, edit, delete and open file sets. */
 final class FileSetDialog extends JDialog {
@@ -46,7 +47,7 @@ final class FileSetDialog extends JDialog {
     }
 
     private FileSetDialog(MainFrame owner, Settings settings) {
-        super(owner, "File Sets", true);
+        super(owner, tr("action.fileSets"), true);
         this.owner = owner;
         this.settings = settings;
         this.sets = new ArrayList<>(settings.fileSets.stream().map(FileSet::copy).toList());
@@ -61,15 +62,15 @@ final class FileSetDialog extends JDialog {
         });
 
         JPanel left = new JPanel(new BorderLayout(0, 6));
-        left.add(new JLabel("File sets"), BorderLayout.NORTH);
+        left.add(new JLabel(tr("fileSets.list")), BorderLayout.NORTH);
         left.add(new JScrollPane(list), BorderLayout.CENTER);
         JPanel lb = new JPanel(new GridLayout(2, 2, 4, 4));
-        lb.add(button("New…", this::newSet));
-        lb.add(button("Duplicate…", this::duplicateSet));
-        lb.add(button("Rename…", this::renameSet));
-        lb.add(button("Delete", this::deleteSet));
+        lb.add(button(tr("common.new"), this::newSet));
+        lb.add(button(tr("common.duplicate"), this::duplicateSet));
+        lb.add(button(tr("common.rename"), this::renameSet));
+        lb.add(button(tr("common.delete"), this::deleteSet));
         left.add(lb, BorderLayout.SOUTH);
-        left.setMinimumSize(new Dimension(200, 200));
+        left.setMinimumSize(new Dimension(Math.max(200, lb.getPreferredSize().width), 200));
 
         table.setRowHeight(Math.max(table.getRowHeight(), 24));
         table.getTableHeader().setReorderingAllowed(false);
@@ -77,6 +78,7 @@ final class FileSetDialog extends JDialog {
         JComboBox<String> profiles = new JComboBox<>();
         profiles.addItem("");
         settings.profiles.forEach(p -> profiles.addItem(p.getName()));
+        profiles.setRenderer(new NameRenderer(v -> HighlightProfile.displayName((String) v)));
         table.getColumnModel().getColumn(2).setCellEditor(new DefaultCellEditor(profiles));
         JComboBox<String> charsets = new JComboBox<>(new String[]{"", "UTF-8", "ISO-8859-1", "windows-1252",
                 "UTF-16LE", "UTF-16BE"});
@@ -88,18 +90,20 @@ final class FileSetDialog extends JDialog {
         table.getColumnModel().getColumn(3).setPreferredWidth(100);
 
         JPanel right = new JPanel(new BorderLayout(0, 6));
-        right.add(new JLabel("Files (the file name may contain * and ? wildcards)"), BorderLayout.NORTH);
+        right.add(new JLabel(tr("fileSets.files")), BorderLayout.NORTH);
         right.add(new JScrollPane(table), BorderLayout.CENTER);
         JPanel rb = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        rb.add(button("Add Files…", this::addFiles));
-        rb.add(button("Add Pattern…", this::addPattern));
-        rb.add(button("Add Open Tabs", this::addOpenTabs));
-        rb.add(button("Remove", this::removeEntries));
-        rb.add(button("▲", () -> moveEntry(-1)));
-        rb.add(button("▼", () -> moveEntry(1)));
-        JLabel hint = new JLabel("<html>Newest: open only the most recently modified file matching a pattern. "
-                + "Profile and encoding may be left empty for the defaults.</html>");
-        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
+        rb.add(button(tr("fileSets.addFiles"), this::addFiles));
+        rb.add(button(tr("fileSets.addPattern"), this::addPattern));
+        rb.add(button(tr("fileSets.addOpenTabs"), this::addOpenTabs));
+        rb.add(button(tr("common.remove"), this::removeEntries));
+        JButton up = button("▲", () -> moveEntry(-1));
+        up.setToolTipText(tr("common.moveUp"));
+        rb.add(up);
+        JButton down = button("▼", () -> moveEntry(1));
+        down.setToolTipText(tr("common.moveDown"));
+        rb.add(down);
+        JLabel hint = Hint.label(tr("fileSets.hint"), 600);
         JPanel south = new JPanel(new BorderLayout(0, 4));
         south.add(rb, BorderLayout.NORTH);
         south.add(hint, BorderLayout.CENTER);
@@ -107,24 +111,25 @@ final class FileSetDialog extends JDialog {
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
         split.setResizeWeight(0.25);
+        split.setDividerLocation(left.getMinimumSize().width + 8);
         split.setBorder(null);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        JButton open = button("Open Set", () -> {
+        JButton open = button(tr("fileSets.openSet"), () -> {
             FileSet s = list.getSelectedValue();
             if (s != null && save()) {
                 dispose();
                 owner.openFileSet(s);
             }
         });
-        JButton ok = button("OK", () -> {
+        JButton ok = button(tr("common.ok"), () -> {
             if (save()) {
                 dispose();
             }
         });
         buttons.add(open);
         buttons.add(ok);
-        buttons.add(button("Cancel", this::dispose));
+        buttons.add(button(tr("common.cancel"), this::dispose));
         getRootPane().setDefaultButton(ok);
 
         JPanel content = new JPanel(new BorderLayout(0, 10));
@@ -135,7 +140,7 @@ final class FileSetDialog extends JDialog {
         if (!sets.isEmpty()) {
             list.setSelectedIndex(0);
         }
-        setSize(980, 520);
+        setSize(Math.max(980, getContentPane().getPreferredSize().width + 40), 540);
         setLocationRelativeTo(owner);
     }
 
@@ -162,7 +167,7 @@ final class FileSetDialog extends JDialog {
     // ------------------------------------------------------------------ sets
 
     private void newSet() {
-        String name = askName("New file set");
+        String name = askName(tr("fileSets.newName"));
         if (name != null) {
             FileSet s = new FileSet(name, List.of());
             sets.add(s);
@@ -176,7 +181,7 @@ final class FileSetDialog extends JDialog {
         if (cur == null) {
             return;
         }
-        String name = askName(cur.getName() + " copy");
+        String name = askName(tr("common.copyName", cur.getName()));
         if (name != null) {
             FileSet s = cur.copy();
             s.setName(name);
@@ -200,22 +205,22 @@ final class FileSetDialog extends JDialog {
 
     private void deleteSet() {
         FileSet cur = current();
-        if (cur != null && JOptionPane.showConfirmDialog(this, "Delete file set “" + cur.getName() + "”?",
-                "Delete", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+        if (cur != null && JOptionPane.showConfirmDialog(this, tr("fileSets.deleteConfirm", cur.getName()),
+                tr("common.delete"), JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
             sets.remove(cur);
             listModel.removeElement(cur);
         }
     }
 
     private String askName(String initial) {
-        String name = (String) JOptionPane.showInputDialog(this, "Name:", "File Set", JOptionPane.PLAIN_MESSAGE,
+        String name = (String) JOptionPane.showInputDialog(this, tr("common.name"), tr("fileSets.nameTitle"), JOptionPane.PLAIN_MESSAGE,
                 null, null, initial);
         if (name == null || name.isBlank()) {
             return null;
         }
         String n = name.trim();
         if (sets.stream().anyMatch(s -> s.getName().equals(n) && s != current())) {
-            JOptionPane.showMessageDialog(this, "A file set named “" + n + "” already exists.");
+            JOptionPane.showMessageDialog(this, tr("fileSets.exists", n));
             return null;
         }
         return n;
@@ -252,7 +257,7 @@ final class FileSetDialog extends JDialog {
         String example = (settings.lastDirectory != null ? settings.lastDirectory : System.getProperty("user.home"))
                 + File.separator + "*.log";
         String p = (String) JOptionPane.showInputDialog(this,
-                "Path with wildcards in the file name, e.g. " + example, "Add Pattern",
+                tr("fileSets.patternPrompt", example), tr("fileSets.patternTitle"),
                 JOptionPane.PLAIN_MESSAGE, null, null, example);
         if (p != null && !p.isBlank()) {
             FileEntry e = new FileEntry(p.trim());
@@ -293,7 +298,8 @@ final class FileSetDialog extends JDialog {
     }
 
     private final class EntryModel extends AbstractTableModel {
-        private final String[] columns = {"Path", "Newest", "Highlight profile", "Encoding"};
+        private final String[] columns = {tr("fileSets.col.path"), tr("fileSets.col.newest"), tr("fileSets.col.profile"),
+                tr("menu.encoding")};
 
         private List<FileEntry> rows() {
             FileSet s = current();

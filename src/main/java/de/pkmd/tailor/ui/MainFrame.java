@@ -2,8 +2,8 @@ package de.pkmd.tailor.ui;
 
 import de.pkmd.tailor.highlight.HighlightProfile;
 import de.pkmd.tailor.highlight.HighlightRule;
-import de.pkmd.tailor.highlight.Query;
 import de.pkmd.tailor.highlight.Highlighter;
+import de.pkmd.tailor.highlight.Query;
 import de.pkmd.tailor.io.FilePoller;
 import de.pkmd.tailor.io.LogFile;
 import de.pkmd.tailor.settings.FileEntry;
@@ -68,6 +68,8 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /** Main window: tabs of log files, menus, toolbar and status bar. */
 public final class MainFrame extends JFrame {
 
@@ -86,18 +88,18 @@ public final class MainFrame extends JFrame {
     private final Map<String, Highlighter> highlighters = new HashMap<>();
     private ViewConfig viewConfig;
 
-    private final JTabbedPane tabs = new JTabbedPane();
+    private final FileTabs tabs = new FileTabs();
     private final JLabel statusLeft = new JLabel(" ");
     private final JLabel statusRight = new JLabel(" ");
-    private final JToggleButton followButton = new JToggleButton("Follow", Icons.follow());
-    private final JToggleButton wrapButton = new JToggleButton("Wrap", Icons.wrap());
+    private final JToggleButton followButton = new JToggleButton(tr("toolbar.follow"), Icons.follow());
+    private final JToggleButton wrapButton = new JToggleButton(tr("toolbar.wrap"), Icons.wrap());
     private final JComboBox<String> profileCombo = new JComboBox<>();
     private final JCheckBoxMenuItem followItem = new JCheckBoxMenuItem();
     private final JCheckBoxMenuItem wrapItem = new JCheckBoxMenuItem();
     private final JCheckBoxMenuItem lineNumbersItem = new JCheckBoxMenuItem();
     private final Timer statusTimer = new Timer(1000, e -> updateStatus());
     private final Timer autosaveTimer = new Timer(30_000, e -> autosave());
-    private final JToggleButton filterButton = new JToggleButton("Filter", Icons.filter());
+    private final JToggleButton filterButton = new JToggleButton(tr("toolbar.filter"), Icons.filter());
     private final JCheckBoxMenuItem filterItem = new JCheckBoxMenuItem();
     private final FilterPane filterPane;
     private final FindBar findBar;
@@ -117,9 +119,12 @@ public final class MainFrame extends JFrame {
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         setIconImages(Icons.appIcons());
 
-        tabs.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
         tabs.putClientProperty("JTabbedPane.tabClosable", true);
-        tabs.putClientProperty("JTabbedPane.tabCloseToolTipText", "Close (" + keyText(KeyEvent.VK_W, MENU) + ")");
+        tabs.putClientProperty("JTabbedPane.tabCloseToolTipText", tr("tab.close.tip", keyText(KeyEvent.VK_W, MENU)));
+        tabs.onSideWidthChanged(w -> {
+            settings.sideTabWidth = w;
+            saveSettings();
+        });
         tabs.putClientProperty("JTabbedPane.tabCloseCallback", (IntConsumer) i -> closeTab(tab(i)));
         tabs.putClientProperty("JTabbedPane.showTabSeparators", true);
         tabs.addChangeListener(e -> selectedTabChanged());
@@ -287,8 +292,8 @@ public final class MainFrame extends JFrame {
             tabs.setSelectedComponent(first);
         }
         if (!missing.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "No files match:\n" + String.join("\n", missing),
-                    "File set “" + set.getName() + "”", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, tr("fileSet.noMatch", String.join("\n", missing)),
+                    tr("fileSet.title", set.getName()), JOptionPane.WARNING_MESSAGE);
         }
     }
 
@@ -310,7 +315,7 @@ public final class MainFrame extends JFrame {
     private void openDialog() {
         JFileChooser fc = new JFileChooser(settings.lastDirectory);
         fc.setMultiSelectionEnabled(true);
-        fc.setDialogTitle("Open Log Files");
+        fc.setDialogTitle(tr("open.title"));
         if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             File[] files = fc.getSelectedFiles();
             if (files.length > 0) {
@@ -396,7 +401,7 @@ public final class MainFrame extends JFrame {
             store.save(settings);
             lastSavedJson = SettingsStore.toJson(settings);
         } catch (IOException e) {
-            JOptionPane.showMessageDialog(this, "Cannot save settings to " + store.file() + ":\n" + e.getMessage(),
+            JOptionPane.showMessageDialog(this, tr("settings.saveFailed", store.file(), e.getMessage()),
                     "Tailor", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -450,7 +455,7 @@ public final class MainFrame extends JFrame {
         LogTab t = tab(i);
         String name = t.file().path().getFileName().toString();
         boolean missing = t.file().state() == LogFile.State.MISSING;
-        String title = (t.isUnseen() ? "● " : "") + name + (missing ? " (missing)" : "");
+        String title = (t.isUnseen() ? "● " : "") + (missing ? tr("tab.missing", name) : name);
         if (!title.equals(tabs.getTitleAt(i))) {
             tabs.setTitleAt(i, title);
         }
@@ -476,22 +481,22 @@ public final class MainFrame extends JFrame {
     private void updateStatus() {
         LogTab t = current();
         if (t == null) {
-            statusLeft.setText("Open a file (" + keyText(KeyEvent.VK_O, MENU)
-                    + "), drop files here, or open a file set.");
+            statusLeft.setText(tr("status.empty", keyText(KeyEvent.VK_O, MENU)));
             statusRight.setText(" ");
             return;
         }
         String msg = t.message();
         if (msg == null) {
             LogFile f = t.file();
-            msg = f.state() == LogFile.State.ERROR ? "Error: " + f.error() : f.path().toString();
+            msg = f.state() == LogFile.State.ERROR ? tr("status.error", f.error()) : f.path().toString();
             if (f.lastAppend() > 0) {
                 long ago = (System.currentTimeMillis() - f.lastAppend()) / 1000;
-                msg += "   • updated " + (ago < 2 ? "just now" : ago < 120 ? ago + " s ago" : ago / 60 + " min ago");
+                msg += "   • " + (ago < 2 ? tr("status.updatedNow")
+                        : ago < 120 ? tr("status.updatedSeconds", ago) : tr("status.updatedMinutes", ago / 60));
             }
         }
         statusLeft.setText(msg);
-        statusRight.setText(t.statusText() + (t.view().isFollow() ? "   ⬇ Following" : ""));
+        statusRight.setText(t.statusText() + (t.view().isFollow() ? "   ⬇ " + tr("status.following") : ""));
     }
 
     private void updateControls() {
@@ -527,13 +532,13 @@ public final class MainFrame extends JFrame {
             closeTab(t);
         } else if (e.isPopupTrigger()) {
             JPopupMenu m = new JPopupMenu();
-            m.add(item("Close", () -> closeTab(t)));
-            m.add(item("Close Others", () -> closeOthers(t)));
-            m.add(item("Close All", () -> closeOthers(null)));
+            m.add(item(tr("tab.close"), () -> closeTab(t)));
+            m.add(item(tr("tab.closeOthers"), () -> closeOthers(t)));
+            m.add(item(tr("tab.closeAll"), () -> closeOthers(null)));
             m.addSeparator();
-            m.add(item("Copy Path", () -> copyToClipboard(t.file().path().toString())));
+            m.add(item(tr("tab.copyPath"), () -> copyToClipboard(t.file().path().toString())));
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
-                m.add(item("Open Containing Folder", () -> {
+                m.add(item(tr("tab.openFolder"), () -> {
                     try {
                         Desktop.getDesktop().open(t.file().path().getParent().toFile());
                     } catch (IOException | RuntimeException ex) {
@@ -541,7 +546,7 @@ public final class MainFrame extends JFrame {
                     }
                 }));
             }
-            m.add(item("Reload", t::reload));
+            m.add(item(tr("action.reload"), t::reload));
             m.show(tabs, e.getX(), e.getY());
         }
     }
@@ -679,6 +684,7 @@ public final class MainFrame extends JFrame {
             case "Right" -> JTabbedPane.RIGHT;
             default -> JTabbedPane.TOP;
         });
+        tabs.setSideWidth(settings.sideTabWidth);
     }
 
     private void setWrap(boolean wrap) {
@@ -736,89 +742,89 @@ public final class MainFrame extends JFrame {
     private JMenuBar createMenuBar() {
         JMenuBar mb = new JMenuBar();
 
-        JMenu file = new JMenu("File");
+        JMenu file = new JMenu(tr("menu.file"));
         file.setMnemonic('F');
-        file.add(item("Open…", KeyStroke.getKeyStroke(KeyEvent.VK_O, MENU), this::openDialog));
-        JMenu recent = new JMenu("Open Recent");
+        file.add(item(tr("action.open"), KeyStroke.getKeyStroke(KeyEvent.VK_O, MENU), this::openDialog));
+        JMenu recent = new JMenu(tr("menu.openRecent"));
         onShow(recent, () -> {
             recent.removeAll();
             for (String p : settings.recentFiles) {
                 recent.add(item(p, () -> openPaths(List.of(Path.of(p)))));
             }
             if (settings.recentFiles.isEmpty()) {
-                JMenuItem none = new JMenuItem("(none)");
+                JMenuItem none = new JMenuItem(tr("menu.none"));
                 none.setEnabled(false);
                 recent.add(none);
             } else {
                 recent.addSeparator();
-                recent.add(item("Clear List", () -> settings.recentFiles.clear()));
+                recent.add(item(tr("menu.clearList"), () -> settings.recentFiles.clear()));
             }
         });
         file.add(recent);
         file.addSeparator();
-        file.add(item("Reload", KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), () -> withTab(LogTab::reload)));
-        file.add(item("Close Tab", KeyStroke.getKeyStroke(KeyEvent.VK_W, MENU), () -> closeTab(current())));
-        file.add(item("Close All Tabs", KeyStroke.getKeyStroke(KeyEvent.VK_W, MENU | InputEvent.SHIFT_DOWN_MASK),
+        file.add(item(tr("action.reload"), KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), () -> withTab(LogTab::reload)));
+        file.add(item(tr("menu.closeTab"), KeyStroke.getKeyStroke(KeyEvent.VK_W, MENU), () -> closeTab(current())));
+        file.add(item(tr("menu.closeAllTabs"), KeyStroke.getKeyStroke(KeyEvent.VK_W, MENU | InputEvent.SHIFT_DOWN_MASK),
                 () -> closeOthers(null)));
         file.addSeparator();
-        file.add(item("Export Settings…", this::exportSettings));
-        file.add(item("Import Settings…", this::importSettings));
+        file.add(item(tr("menu.exportSettings"), this::exportSettings));
+        file.add(item(tr("menu.importSettings"), this::importSettings));
         file.addSeparator();
-        file.add(item("Exit", KeyStroke.getKeyStroke(KeyEvent.VK_Q, MENU), this::exit));
+        file.add(item(tr("menu.exit"), KeyStroke.getKeyStroke(KeyEvent.VK_Q, MENU), this::exit));
         mb.add(file);
 
-        JMenu edit = new JMenu("Edit");
+        JMenu edit = new JMenu(tr("menu.edit"));
         edit.setMnemonic('E');
-        edit.add(item("Copy", KeyStroke.getKeyStroke(KeyEvent.VK_C, MENU), this::copySelection));
-        edit.add(item("Select All", KeyStroke.getKeyStroke(KeyEvent.VK_A, MENU), () -> {
+        edit.add(item(tr("action.copy"), KeyStroke.getKeyStroke(KeyEvent.VK_C, MENU), this::copySelection));
+        edit.add(item(tr("menu.selectAll"), KeyStroke.getKeyStroke(KeyEvent.VK_A, MENU), () -> {
             LogView v = focusedView();
             if (v != null) {
                 v.selectAll();
             }
         }));
         edit.addSeparator();
-        edit.add(item("Find…", KeyStroke.getKeyStroke(KeyEvent.VK_F, MENU), () -> {
+        edit.add(item(tr("action.find"), KeyStroke.getKeyStroke(KeyEvent.VK_F, MENU), () -> {
             LogView v = focusedView();
             LogView.Pos s = v == null ? null : v.selectionStart();
             boolean oneLine = s != null && s.line() == v.selectionEnd().line();
             showFind(oneLine ? v.selectedText() : null);
         }));
-        edit.add(item("Find Next", KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0), () -> findNext(true)));
-        edit.add(item("Find Previous", KeyStroke.getKeyStroke(KeyEvent.VK_F3, InputEvent.SHIFT_DOWN_MASK),
+        edit.add(item(tr("menu.findNext"), KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0), () -> findNext(true)));
+        edit.add(item(tr("menu.findPrevious"), KeyStroke.getKeyStroke(KeyEvent.VK_F3, InputEvent.SHIFT_DOWN_MASK),
                 () -> findNext(false)));
         edit.addSeparator();
-        edit.add(item("Settings…", KeyStroke.getKeyStroke(KeyEvent.VK_COMMA, MENU),
+        edit.add(item(tr("menu.settings"), KeyStroke.getKeyStroke(KeyEvent.VK_COMMA, MENU),
                 () -> SettingsDialog.show(this, settings)));
         mb.add(edit);
 
-        JMenu view = new JMenu("View");
+        JMenu view = new JMenu(tr("menu.view"));
         view.setMnemonic('V');
-        followItem.setAction(action("Follow Tail", KeyStroke.getKeyStroke(KeyEvent.VK_T, MENU),
+        followItem.setAction(action(tr("menu.followTail"), KeyStroke.getKeyStroke(KeyEvent.VK_T, MENU),
                 () -> setFollow(followItem.isSelected())));
         view.add(followItem);
-        wrapItem.setAction(action("Word Wrap", KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.ALT_DOWN_MASK),
+        wrapItem.setAction(action(tr("menu.wordWrap"), KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.ALT_DOWN_MASK),
                 () -> setWrap(wrapItem.isSelected())));
         view.add(wrapItem);
-        lineNumbersItem.setAction(action("Line Numbers", KeyStroke.getKeyStroke(KeyEvent.VK_L,
+        lineNumbersItem.setAction(action(tr("menu.lineNumbers"), KeyStroke.getKeyStroke(KeyEvent.VK_L,
                 MENU | InputEvent.SHIFT_DOWN_MASK), () -> setLineNumbers(lineNumbersItem.isSelected())));
         view.add(lineNumbersItem);
-        filterItem.setAction(action("Filter Pane", KeyStroke.getKeyStroke(KeyEvent.VK_F,
+        filterItem.setAction(action(tr("menu.filterPane"), KeyStroke.getKeyStroke(KeyEvent.VK_F,
                 MENU | InputEvent.SHIFT_DOWN_MASK), this::toggleFilter));
         view.add(filterItem);
         view.addSeparator();
-        view.add(item("Zoom In", KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, MENU), () -> zoom(1)));
-        view.add(item("Zoom Out", KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, MENU), () -> zoom(-1)));
-        view.add(item("Reset Zoom", KeyStroke.getKeyStroke(KeyEvent.VK_0, MENU), () -> zoom(0)));
+        view.add(item(tr("menu.zoomIn"), KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, MENU), () -> zoom(1)));
+        view.add(item(tr("menu.zoomOut"), KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, MENU), () -> zoom(-1)));
+        view.add(item(tr("menu.resetZoom"), KeyStroke.getKeyStroke(KeyEvent.VK_0, MENU), () -> zoom(0)));
         view.addSeparator();
-        JMenu encoding = new JMenu("Encoding");
+        JMenu encoding = new JMenu(tr("menu.encoding"));
         onShow(encoding, () -> buildEncodingMenu(encoding));
         view.add(encoding);
-        JMenu theme = new JMenu("Theme");
+        JMenu theme = new JMenu(tr("menu.theme"));
         onShow(theme, () -> {
             theme.removeAll();
             ButtonGroup g = new ButtonGroup();
             for (String name : Settings.THEMES) {
-                JRadioButtonMenuItem it = new JRadioButtonMenuItem(name, name.equals(settings.theme));
+                JRadioButtonMenuItem it = new JRadioButtonMenuItem(Themes.displayName(name), name.equals(settings.theme));
                 it.addActionListener(e -> {
                     settings.theme = name;
                     applyTheme();
@@ -830,49 +836,49 @@ public final class MainFrame extends JFrame {
         view.add(theme);
         mb.add(view);
 
-        JMenu nav = new JMenu("Navigate");
+        JMenu nav = new JMenu(tr("menu.navigate"));
         nav.setMnemonic('N');
-        nav.add(item("Go to Line…", KeyStroke.getKeyStroke(KeyEvent.VK_G, MENU), this::goToLineDialog));
-        nav.add(item("Go to Start", KeyStroke.getKeyStroke(KeyEvent.VK_HOME, MENU),
+        nav.add(item(tr("menu.goToLine"), KeyStroke.getKeyStroke(KeyEvent.VK_G, MENU), this::goToLineDialog));
+        nav.add(item(tr("menu.goToStart"), KeyStroke.getKeyStroke(KeyEvent.VK_HOME, MENU),
                 () -> withTab(t -> t.view().goToStart())));
-        nav.add(item("Go to End", KeyStroke.getKeyStroke(KeyEvent.VK_END, MENU),
+        nav.add(item(tr("menu.goToEnd"), KeyStroke.getKeyStroke(KeyEvent.VK_END, MENU),
                 () -> withTab(t -> t.view().goToEnd())));
         nav.addSeparator();
-        nav.add(item("Next Highlighted Line", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK),
+        nav.add(item(tr("menu.nextHighlighted"), KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK),
                 () -> withTab(t -> t.nextHighlighted(true))));
-        nav.add(item("Previous Highlighted Line", KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK),
+        nav.add(item(tr("menu.previousHighlighted"), KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK),
                 () -> withTab(t -> t.nextHighlighted(false))));
         nav.addSeparator();
-        nav.add(item("Toggle Bookmark", KeyStroke.getKeyStroke(KeyEvent.VK_F2, MENU),
+        nav.add(item(tr("menu.toggleBookmark"), KeyStroke.getKeyStroke(KeyEvent.VK_F2, MENU),
                 () -> withTab(t -> t.view().toggleBookmark())));
-        nav.add(item("Next Bookmark", KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0),
+        nav.add(item(tr("menu.nextBookmark"), KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0),
                 () -> withTab(t -> t.view().nextBookmark(true))));
-        nav.add(item("Previous Bookmark", KeyStroke.getKeyStroke(KeyEvent.VK_F2, InputEvent.SHIFT_DOWN_MASK),
+        nav.add(item(tr("menu.previousBookmark"), KeyStroke.getKeyStroke(KeyEvent.VK_F2, InputEvent.SHIFT_DOWN_MASK),
                 () -> withTab(t -> t.view().nextBookmark(false))));
-        nav.add(item("Clear Bookmarks", () -> withTab(t -> {
+        nav.add(item(tr("menu.clearBookmarks"), () -> withTab(t -> {
             t.view().bookmarks().clear();
             t.view().repaint();
         })));
         nav.addSeparator();
-        nav.add(item("Next Tab", KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, MENU), () -> cycleTab(1)));
-        nav.add(item("Previous Tab", KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, MENU), () -> cycleTab(-1)));
+        nav.add(item(tr("menu.nextTab"), KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, MENU), () -> cycleTab(1)));
+        nav.add(item(tr("menu.previousTab"), KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, MENU), () -> cycleTab(-1)));
         mb.add(nav);
 
-        JMenu hl = new JMenu("Highlighting");
+        JMenu hl = new JMenu(tr("menu.highlighting"));
         hl.setMnemonic('H');
         onShow(hl, () -> {
             hl.removeAll();
-            hl.add(item("Edit Highlight Rules…", KeyStroke.getKeyStroke(KeyEvent.VK_H,
+            hl.add(item(tr("menu.editRules"), KeyStroke.getKeyStroke(KeyEvent.VK_H,
                     MENU | InputEvent.SHIFT_DOWN_MASK), () -> editHighlights(null)));
-            hl.add(item("New Rule from Selection…", this::ruleFromSelection));
+            hl.add(item(tr("menu.ruleFromSelection"), this::ruleFromSelection));
             hl.addSeparator();
-            JMenuItem label = new JMenuItem("Profile for this tab:");
+            JMenuItem label = new JMenuItem(tr("menu.profileForTab"));
             label.setEnabled(false);
             hl.add(label);
             ButtonGroup g = new ButtonGroup();
             LogTab t = current();
             for (HighlightProfile p : settings.profiles) {
-                JRadioButtonMenuItem it = new JRadioButtonMenuItem(p.getName(),
+                JRadioButtonMenuItem it = new JRadioButtonMenuItem(HighlightProfile.displayName(p.getName()),
                         t != null && p.getName().equals(t.profileName()));
                 it.setEnabled(t != null);
                 it.addActionListener(e -> setTabProfile(p.getName()));
@@ -882,7 +888,7 @@ public final class MainFrame extends JFrame {
         });
         mb.add(hl);
 
-        JMenu sets = new JMenu("File Sets");
+        JMenu sets = new JMenu(tr("action.fileSets"));
         sets.setMnemonic('S');
         onShow(sets, () -> {
             sets.removeAll();
@@ -890,21 +896,21 @@ public final class MainFrame extends JFrame {
                 sets.add(item(s.getName() + "  (" + s.getFiles().size() + ")", () -> openFileSet(s)));
             }
             if (settings.fileSets.isEmpty()) {
-                JMenuItem none = new JMenuItem("(no file sets yet)");
+                JMenuItem none = new JMenuItem(tr("menu.noFileSets"));
                 none.setEnabled(false);
                 sets.add(none);
             }
             sets.addSeparator();
-            sets.add(item("Save Open Tabs as File Set…", this::saveTabsAsFileSet));
-            sets.add(item("Manage File Sets…", () -> FileSetDialog.show(this, settings)));
+            sets.add(item(tr("action.saveTabsAsFileSet"), this::saveTabsAsFileSet));
+            sets.add(item(tr("action.manageFileSets"), () -> FileSetDialog.show(this, settings)));
         });
         mb.add(sets);
 
-        JMenu help = new JMenu("Help");
-        help.add(item("Keyboard Shortcuts", this::showShortcuts));
-        help.add(item("About Tailor", () -> JOptionPane.showMessageDialog(this,
-                "Tailor – a live log viewer\n\nJava " + System.getProperty("java.version")
-                        + "\nSettings: " + store.file(), "About", JOptionPane.INFORMATION_MESSAGE)));
+        JMenu help = new JMenu(tr("menu.help"));
+        help.add(item(tr("menu.shortcuts"), this::showShortcuts));
+        help.add(item(tr("menu.about"), () -> JOptionPane.showMessageDialog(this,
+                tr("about.text", System.getProperty("java.version"), store.file()), tr("about.title"),
+                JOptionPane.INFORMATION_MESSAGE)));
         mb.add(help);
         return mb;
     }
@@ -913,10 +919,10 @@ public final class MainFrame extends JFrame {
         JToolBar tb = new JToolBar();
         tb.setFloatable(false);
         tb.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
-        JButton open = new JButton("Open…", Icons.open());
+        JButton open = new JButton(tr("action.open"), Icons.open());
         open.addActionListener(e -> openDialog());
         tb.add(open);
-        JButton setsButton = new JButton("File Sets ▾", Icons.fileSets());
+        JButton setsButton = new JButton(tr("action.fileSets") + " ▾", Icons.fileSets());
         setsButton.addActionListener(e -> {
             JPopupMenu m = new JPopupMenu();
             for (FileSet s : settings.fileSets) {
@@ -925,20 +931,20 @@ public final class MainFrame extends JFrame {
             if (!settings.fileSets.isEmpty()) {
                 m.addSeparator();
             }
-            m.add(item("Save Open Tabs as File Set…", this::saveTabsAsFileSet));
-            m.add(item("Manage File Sets…", () -> FileSetDialog.show(this, settings)));
+            m.add(item(tr("action.saveTabsAsFileSet"), this::saveTabsAsFileSet));
+            m.add(item(tr("action.manageFileSets"), () -> FileSetDialog.show(this, settings)));
             m.show(setsButton, 0, setsButton.getHeight());
         });
         tb.add(setsButton);
         tb.addSeparator();
-        followButton.setToolTipText("Follow the end of the file (" + keyText(KeyEvent.VK_T, MENU) + ")");
+        followButton.setToolTipText(tr("toolbar.follow.tip", keyText(KeyEvent.VK_T, MENU)));
         followButton.addActionListener(e -> {
             if (!syncing) {
                 setFollow(followButton.isSelected());
             }
         });
         tb.add(followButton);
-        wrapButton.setToolTipText("Wrap long lines (Alt+Z)");
+        wrapButton.setToolTipText(tr("toolbar.wrap.tip", keyText(KeyEvent.VK_Z, InputEvent.ALT_DOWN_MASK)));
         wrapButton.addActionListener(e -> {
             if (!syncing) {
                 setWrap(wrapButton.isSelected());
@@ -946,11 +952,11 @@ public final class MainFrame extends JFrame {
         });
         tb.add(wrapButton);
         tb.addSeparator();
-        JButton find = new JButton("Find…", Icons.find());
+        JButton find = new JButton(tr("action.find"), Icons.find());
         find.addActionListener(e -> showFind(null));
         tb.add(find);
-        filterButton.setToolTipText("Show only matching lines in a lower pane ("
-                + keyText(KeyEvent.VK_F, MENU | InputEvent.SHIFT_DOWN_MASK) + ")");
+        filterButton.setToolTipText(tr("toolbar.filter.tip",
+                keyText(KeyEvent.VK_F, MENU | InputEvent.SHIFT_DOWN_MASK)));
         filterButton.addActionListener(e -> {
             if (!syncing) {
                 setFilterVisible(filterButton.isSelected());
@@ -961,7 +967,8 @@ public final class MainFrame extends JFrame {
         });
         tb.add(filterButton);
         tb.addSeparator();
-        tb.add(new JLabel("Highlighting: "));
+        tb.add(new JLabel(tr("toolbar.highlighting") + " "));
+        profileCombo.setRenderer(new NameRenderer(v -> HighlightProfile.displayName((String) v)));
         profileCombo.setMaximumSize(new java.awt.Dimension(200, profileCombo.getPreferredSize().height + 4));
         profileCombo.addActionListener(e -> {
             if (!syncing && profileCombo.getSelectedItem() instanceof String name) {
@@ -969,8 +976,8 @@ public final class MainFrame extends JFrame {
             }
         });
         tb.add(profileCombo);
-        JButton rules = new JButton("Rules…", Icons.rules());
-        rules.setToolTipText("Edit highlight rules");
+        JButton rules = new JButton(tr("toolbar.rules"), Icons.rules());
+        rules.setToolTipText(tr("toolbar.rules.tip"));
         rules.addActionListener(e -> editHighlights(null));
         tb.add(rules);
         return tb;
@@ -981,7 +988,7 @@ public final class MainFrame extends JFrame {
         LogTab t = current();
         Charset forced = t == null ? null : t.file().forcedCharset();
         ButtonGroup g = new ButtonGroup();
-        JRadioButtonMenuItem auto = new JRadioButtonMenuItem("Auto-detect", forced == null);
+        JRadioButtonMenuItem auto = new JRadioButtonMenuItem(tr("encoding.auto"), forced == null);
         auto.addActionListener(e -> withTab(x -> x.setCharset(null)));
         g.add(auto);
         menu.add(auto);
@@ -997,9 +1004,9 @@ public final class MainFrame extends JFrame {
             menu.add(it);
         }
         menu.addSeparator();
-        menu.add(item("Other…", () -> {
+        menu.add(item(tr("encoding.other"), () -> {
             String[] all = Charset.availableCharsets().keySet().toArray(new String[0]);
-            Object sel = JOptionPane.showInputDialog(this, "Charset:", "Encoding", JOptionPane.PLAIN_MESSAGE, null,
+            Object sel = JOptionPane.showInputDialog(this, tr("encoding.charset"), tr("menu.encoding"), JOptionPane.PLAIN_MESSAGE, null,
                     all, forced != null ? forced.name() : "UTF-8");
             if (sel != null) {
                 withTab(x -> x.setCharset(Charset.forName(sel.toString())));
@@ -1042,7 +1049,7 @@ public final class MainFrame extends JFrame {
                 copyToClipboard(text);
             }
         } catch (IllegalStateException e) {
-            JOptionPane.showMessageDialog(this, e.getMessage(), "Copy", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, e.getMessage(), tr("action.copy"), JOptionPane.WARNING_MESSAGE);
         }
     }
 
@@ -1056,16 +1063,16 @@ public final class MainFrame extends JFrame {
             return;
         }
         long n = t.view().lineCount();
-        String s = JOptionPane.showInputDialog(this, "Line number (1 – " + Format.count(n) + "):",
-                "Go to Line", JOptionPane.PLAIN_MESSAGE);
+        String s = JOptionPane.showInputDialog(this, tr("goto.prompt", Format.count(n)), tr("goto.title"),
+                JOptionPane.PLAIN_MESSAGE);
         if (s == null || s.isBlank()) {
             return;
         }
         try {
-            long line = Long.parseLong(s.trim().replace(",", "").replace(".", "").replace("_", ""));
+            long line = Long.parseLong(s.replaceAll("[\\s\\p{Z},._'’]", "")); // digit grouping of any language
             t.view().goToLine(line - 1, true);
         } catch (NumberFormatException e) {
-            JOptionPane.showMessageDialog(this, "Not a line number: " + s, "Go to Line", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, tr("goto.invalid", s), tr("goto.title"), JOptionPane.WARNING_MESSAGE);
         }
     }
 
@@ -1086,12 +1093,12 @@ public final class MainFrame extends JFrame {
     private void saveTabsAsFileSet() {
         List<LogTab> open = allTabs();
         if (open.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "There are no open files.", "File Sets",
+            JOptionPane.showMessageDialog(this, tr("fileSet.noOpenFiles"), tr("action.fileSets"),
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        String name = JOptionPane.showInputDialog(this, "Name of the new file set (" + open.size() + " files):",
-                "Save File Set", JOptionPane.PLAIN_MESSAGE);
+        String name = JOptionPane.showInputDialog(this, tr("fileSet.newName", open.size()), tr("fileSet.save"),
+                JOptionPane.PLAIN_MESSAGE);
         if (name == null || name.isBlank()) {
             return;
         }
@@ -1105,8 +1112,8 @@ public final class MainFrame extends JFrame {
             }
         }
         if (existing >= 0) {
-            int ok = JOptionPane.showConfirmDialog(this, "Replace the existing file set “" + name + "”?",
-                    "Save File Set", JOptionPane.OK_CANCEL_OPTION);
+            int ok = JOptionPane.showConfirmDialog(this, tr("fileSet.replace", name), tr("fileSet.save"),
+                    JOptionPane.OK_CANCEL_OPTION);
             if (ok != JOptionPane.OK_OPTION) {
                 return;
             }
@@ -1118,38 +1125,45 @@ public final class MainFrame extends JFrame {
     }
 
     private void showShortcuts() {
-        String text = """
-                Scrolling and navigation
-                  Up / Down                 move current line
-                  Ctrl+Up / Ctrl+Down       scroll one row
-                  Page Up / Page Down       page
-                  Home / End                start / end of file (End starts following)
-                  Left / Right              scroll horizontally (no wrap)
-                  Mouse wheel               scroll; Shift+wheel horizontal; Ctrl+wheel zoom
-                  Alt+Down / Alt+Up         next / previous line colored by a line rule
-                  Ctrl+G                    go to line
-                  F2 / Shift+F2             next / previous bookmark
-                  Ctrl+F2, click on gutter  toggle bookmark
+        JOptionPane.showMessageDialog(this, shortcutTable(tr("shortcuts.text")), tr("menu.shortcuts"),
+                JOptionPane.PLAIN_MESSAGE);
+    }
 
-                Search and selection
-                  Ctrl+F                    find (Enter / Shift+Enter in the field)
-                  F3 / Shift+F3             find next / previous
-                  drag, double/triple click select text, word, line
-                  Ctrl+C                    copy selection (or current line)
-
-                Files and view
-                  Ctrl+O, drag and drop     open files
-                  Ctrl+W, middle click      close tab
-                  Ctrl+PgDn / Ctrl+PgUp     next / previous tab
-                  Ctrl+T                    follow tail
-                  Alt+Z                     word wrap
-                  F5                        reload file
-                  Ctrl+= / Ctrl+- / Ctrl+0  zoom
-                """;
-        javax.swing.JTextArea area = new javax.swing.JTextArea(text);
-        area.setEditable(false);
-        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        JOptionPane.showMessageDialog(this, area, "Keyboard Shortcuts", JOptionPane.PLAIN_MESSAGE);
+    /**
+     * The shortcut text as a table: lines without indent are headings, indented lines are keys
+     * and what they do, separated by a tab. A table lines up in any script, even where letters
+     * do not have a fixed width.
+     */
+    static JPanel shortcutTable(String text) {
+        JPanel p = new JPanel(new java.awt.GridBagLayout());
+        java.awt.GridBagConstraints c = new java.awt.GridBagConstraints();
+        c.anchor = java.awt.GridBagConstraints.LINE_START;
+        c.gridy = 0;
+        for (String line : text.split("\n")) {
+            if (line.isBlank()) {
+                c.gridy++;
+                continue;
+            }
+            if (!line.startsWith(" ")) {
+                JLabel heading = new JLabel(line);
+                heading.setFont(heading.getFont().deriveFont(Font.BOLD));
+                c.gridx = 0;
+                c.gridwidth = 2;
+                c.insets = new java.awt.Insets(c.gridy == 0 ? 0 : 10, 0, 3, 0);
+                p.add(heading, c);
+            } else {
+                String[] cols = line.trim().split("\t", 2);
+                c.gridwidth = 1;
+                c.insets = new java.awt.Insets(1, 12, 1, 16);
+                c.gridx = 0;
+                p.add(new JLabel(cols[0]), c);
+                c.gridx = 1;
+                c.insets = new java.awt.Insets(1, 0, 1, 0);
+                p.add(new JLabel(cols.length > 1 ? cols[1] : ""), c);
+            }
+            c.gridy++;
+        }
+        return p;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -1263,30 +1277,30 @@ public final class MainFrame extends JFrame {
 
     private void exportSettings() {
         JFileChooser fc = new JFileChooser(settings.lastDirectory);
-        fc.setDialogTitle("Export Settings");
+        fc.setDialogTitle(tr("export.title"));
         fc.setSelectedFile(new File(fc.getCurrentDirectory(), "tailor-settings.json"));
         if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
         Path target = fc.getSelectedFile().toPath();
-        if (Files.exists(target) && JOptionPane.showConfirmDialog(this, "Overwrite " + target + "?", "Export",
+        if (Files.exists(target) && JOptionPane.showConfirmDialog(this, tr("export.overwrite", target), tr("export.short"),
                 JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
             return;
         }
         captureSession();
         try {
             new SettingsStore(target).save(settings);
-            JOptionPane.showMessageDialog(this, "Settings exported to\n" + target, "Export",
+            JOptionPane.showMessageDialog(this, tr("export.done", target), tr("export.short"),
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (IOException e) {
-            JOptionPane.showMessageDialog(this, "Cannot write " + target + ":\n" + e.getMessage(), "Export",
+            JOptionPane.showMessageDialog(this, tr("export.failed", target, e.getMessage()), tr("export.short"),
                     JOptionPane.ERROR_MESSAGE);
         }
     }
 
     private void importSettings() {
         JFileChooser fc = new JFileChooser(settings.lastDirectory);
-        fc.setDialogTitle("Import Settings");
+        fc.setDialogTitle(tr("import.title"));
         if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -1295,18 +1309,16 @@ public final class MainFrame extends JFrame {
         try {
             in = SettingsStore.read(source);
         } catch (IOException | RuntimeException e) {
-            JOptionPane.showMessageDialog(this, "Cannot read " + source + ":\n" + e.getMessage(), "Import",
+            JOptionPane.showMessageDialog(this, tr("import.failed", source, e.getMessage()), tr("import.short"),
                     JOptionPane.ERROR_MESSAGE);
             return;
         }
-        javax.swing.JCheckBox profiles = new javax.swing.JCheckBox("Highlight profiles (" + in.profiles.size()
-                + ") – replaces profiles with the same name", true);
-        javax.swing.JCheckBox sets = new javax.swing.JCheckBox("File sets (" + in.fileSets.size()
-                + ") – replaces file sets with the same name", true);
-        javax.swing.JCheckBox general = new javax.swing.JCheckBox("View, file and appearance settings", false);
-        javax.swing.JCheckBox history = new javax.swing.JCheckBox("Find and filter history", false);
-        Object[] message = {"Import from " + source.getFileName() + ":", profiles, sets, general, history};
-        if (JOptionPane.showConfirmDialog(this, message, "Import Settings", JOptionPane.OK_CANCEL_OPTION,
+        javax.swing.JCheckBox profiles = new javax.swing.JCheckBox(tr("import.profiles", in.profiles.size()), true);
+        javax.swing.JCheckBox sets = new javax.swing.JCheckBox(tr("import.fileSets", in.fileSets.size()), true);
+        javax.swing.JCheckBox general = new javax.swing.JCheckBox(tr("import.general"), false);
+        javax.swing.JCheckBox history = new javax.swing.JCheckBox(tr("import.history"), false);
+        Object[] message = {tr("import.from", source.getFileName()), profiles, sets, general, history};
+        if (JOptionPane.showConfirmDialog(this, message, tr("import.title"), JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
             return;
         }

@@ -50,12 +50,17 @@ Java 21, Swing + FlatLaf, no native code.
   heuristic), any Java charset per file. NUL-preallocated files (IIS) are handled.
 - **Spacing**: space between log lines and space between the rows of a wrapped line are separate
   settings.
-- **Tabs** for multiple files (closable, middle-click, change indicator, top/bottom/left/right).
+- **Tabs** for multiple files (closable, middle-click, change indicator, top/bottom/left/right). On the
+  left or right, titles are left-aligned and the strip can be dragged narrower than its longest title
+  (double-click its edge to fit it again); shortened titles show in full as tooltip.
 - **File sets**: named groups of files (with wildcards, optionally only the newest match), per-file
   highlight profile and encoding; open with one click or `--fileset NAME`.
 - **State**: open files with their follow mode, position and bookmarks, the filter and find
   queries, query history and window geometry are restored on the next start (autosaved every 30 s).
   Settings export/import (selectively: profiles, file sets, general settings, history).
+- **Languages**: English, German, French and Thai, following the system or the choice in Settings ›
+  Appearance (after a restart). Java's own dialogs and number formats follow too; for Thai, which
+  Java has no texts for, Tailor brings the texts of the option, color and file dialogs itself.
 - Drag and drop of files onto the window; light and dark themes. The toolbar icons are drawn in
   code (no image files, sharp at any scale): open, file sets, wrap, find and filter in the theme's
   icon colors, follow and highlight rules in their own colors in every theme.
@@ -117,6 +122,12 @@ Tests: `mvn test`; the 5 GB sparse-file test runs with `mvn test -Dtailor.largeT
   rules are, are searched for case-folded in the case-folded text, so that Java uses Boyer-Moore:
   20–40 ms instead of 120–150 ms per 32 MB. With 40 rules (30 literals, 5 regexes, 5 line rules)
   a 32 MB line is complete after 0.8 s on 15 threads, 2.6 s of CPU in all.
+- Texts are in `src/main/resources/de/pkmd/tailor/messages*.properties` (UTF-8), looked up with
+  `Messages.tr` (`trn` for counts: French counts 0 as one). Texts with arguments are `String.format`
+  patterns. `MessagesTest` checks that every language has every key with the same placeholders, and
+  that every key the code uses exists. Another language is another `messages_xx.properties` and an
+  entry in `Messages.LANGUAGES`; `swing.*` entries in it (only Thai has them) are put into the
+  `UIManager` for Java's own dialogs.
 - Adapting colors (`highlight.Oklch`, `highlight.ColorAdapter`): a color chosen on light (white)
   shown on dark, or the other way round, is solved for the OKLCH lightness at which its WCAG
   contrast to the new background equals the old one, on the other side of the background, by

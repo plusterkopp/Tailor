@@ -51,6 +51,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * Editor for highlight profiles and their rules.
  * <p>
@@ -60,7 +62,7 @@ import java.util.Map;
  */
 final class HighlightEditor extends JDialog {
 
-    private static final String[] TRI = {"Inherit", "On", "Off"};
+    private static final String[] TRI = {tr("editor.tri.inherit"), tr("editor.tri.on"), tr("editor.tri.off")};
     private static final List<String> DEFAULT_SAMPLE = List.of(
             "2026-11-24 10:15:02,113 INFO  [main] de.pkmd.app.Server - Server started on port 8080",
             "2026-11-24 10:15:03,201 DEBUG [pool-1] de.pkmd.app.Cache - Cache warmed up: 1834 entries",
@@ -86,12 +88,12 @@ final class HighlightEditor extends JDialog {
     private final JTextField nameField = new JTextField(24);
     private final JTextField patternField = new JTextField(30);
     private final JLabel patternError = new JLabel(" ");
-    private final JCheckBox regexBox = new JCheckBox("Regular expression");
-    private final JCheckBox caseBox = new JCheckBox("Match case");
-    private final JRadioButton scopeLine = new JRadioButton("Whole line");
-    private final JRadioButton scopeMatch = new JRadioButton("Matched text only");
-    private final ColorField fgField = new ColorField("Text color", ColorDialog.Role.TEXT);
-    private final ColorField bgField = new ColorField("Background", ColorDialog.Role.BACKGROUND);
+    private final JCheckBox regexBox = new JCheckBox(tr("editor.regex"));
+    private final JCheckBox caseBox = new JCheckBox(tr("common.matchCase"));
+    private final JRadioButton scopeLine = new JRadioButton(tr("editor.scopeLine"));
+    private final JRadioButton scopeMatch = new JRadioButton(tr("editor.scopeMatch"));
+    private final ColorField fgField = new ColorField(tr("editor.textColor"), ColorDialog.Role.TEXT);
+    private final ColorField bgField = new ColorField(tr("editor.background"), ColorDialog.Role.BACKGROUND);
     private final JComboBox<String> boldBox = new JComboBox<>(TRI);
     private final JComboBox<String> italicBox = new JComboBox<>(TRI);
     private final JComboBox<String> underlineBox = new JComboBox<>(TRI);
@@ -111,7 +113,7 @@ final class HighlightEditor extends JDialog {
 
     private HighlightEditor(Frame owner, Settings settings, String profileName, HighlightRule newRule,
                             List<String> sample, Runnable onApply) {
-        super(owner, "Highlight Rules", true);
+        super(owner, tr("editor.title"), true);
         this.settings = settings;
         this.onApply = onApply;
         this.profiles = new ArrayList<>(settings.profiles.stream().map(HighlightProfile::copy).toList());
@@ -133,8 +135,8 @@ final class HighlightEditor extends JDialog {
         split.setBorder(null);
 
         JTabbedPane bottom = new JTabbedPane();
-        bottom.addTab("Preview", preview);
-        bottom.addTab("Sample text", new JScrollPane(sampleArea));
+        bottom.addTab(tr("editor.preview"), preview);
+        bottom.addTab(tr("editor.sample"), new JScrollPane(sampleArea));
         bottom.setPreferredSize(new Dimension(700, 220));
 
         JSplitPane vertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT, split, bottom);
@@ -162,18 +164,18 @@ final class HighlightEditor extends JDialog {
 
     private JComponent createProfileBar() {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        p.add(new JLabel("Profile:"));
-        profileCombo.setPrototypeDisplayValue(new HighlightProfile("A rather long profile name", List.of()));
+        p.add(new JLabel(tr("editor.profile")));
+        profileCombo.setPrototypeDisplayValue(new HighlightProfile(tr("editor.profilePrototype"), List.of()));
         profileCombo.addActionListener(e -> {
             if (!loading && profileCombo.getSelectedItem() instanceof HighlightProfile hp) {
                 selectProfile(hp);
             }
         });
         p.add(profileCombo);
-        p.add(button("New…", () -> addProfile(false)));
-        p.add(button("Duplicate…", () -> addProfile(true)));
-        p.add(button("Rename…", this::renameProfile));
-        p.add(button("Delete", this::deleteProfile));
+        p.add(button(tr("common.new"), () -> addProfile(false)));
+        p.add(button(tr("common.duplicate"), () -> addProfile(true)));
+        p.add(button(tr("common.rename"), this::renameProfile));
+        p.add(button(tr("common.delete"), this::deleteProfile));
         return p;
     }
 
@@ -189,8 +191,10 @@ final class HighlightEditor extends JDialog {
             }
         });
         TableColumn on = table.getColumnModel().getColumn(0);
-        on.setMaxWidth(36);
-        on.setMinWidth(36);
+        int onWidth = Math.max(36, table.getTableHeader().getFontMetrics(table.getTableHeader().getFont())
+                .stringWidth(tr("editor.col.on")) + 18);
+        on.setMaxWidth(onWidth);
+        on.setMinWidth(onWidth);
         TableColumn scope = table.getColumnModel().getColumn(2);
         scope.setPreferredWidth(90);
         scope.setMaxWidth(110);
@@ -200,15 +204,13 @@ final class HighlightEditor extends JDialog {
         table.getColumnModel().getColumn(3).setCellRenderer(new PatternRenderer());
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        buttons.add(button("Add", this::addRule));
-        buttons.add(button("Duplicate", this::duplicateRule));
-        buttons.add(button("Remove", this::removeRule));
-        buttons.add(button("▲ Up", () -> moveRule(-1)));
-        buttons.add(button("▼ Down", () -> moveRule(1)));
+        buttons.add(button(tr("editor.addRule"), this::addRule));
+        buttons.add(button(tr("editor.duplicateRule"), this::duplicateRule));
+        buttons.add(button(tr("common.remove"), this::removeRule));
+        buttons.add(button("▲", tr("common.moveUp"), () -> moveRule(-1)));
+        buttons.add(button("▼", tr("common.moveDown"), () -> moveRule(1)));
 
-        JLabel hint = new JLabel("<html>Line rules color whole lines; match rules style the matched text on top. "
-                + "Higher rules are drawn above lower ones. Unset attributes show the layer below.</html>");
-        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
+        JLabel hint = Hint.label(tr("editor.hint"), 420);
         hint.setBorder(BorderFactory.createEmptyBorder(4, 2, 0, 2));
 
         JPanel p = new JPanel(new BorderLayout(0, 6));
@@ -222,7 +224,7 @@ final class HighlightEditor extends JDialog {
     }
 
     private JComponent createForm() {
-        form.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createTitledBorder("Rule"),
+        form.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createTitledBorder(tr("editor.rule")),
                 BorderFactory.createEmptyBorder(4, 8, 8, 8)));
         ButtonGroup g = new ButtonGroup();
         g.add(scopeLine);
@@ -231,20 +233,20 @@ final class HighlightEditor extends JDialog {
         patternField.setFont(new Font(Font.MONOSPACED, Font.PLAIN, patternField.getFont().getSize()));
 
         int y = 0;
-        row(y++, "Name:", nameField);
-        row(y++, "Pattern:", patternField);
+        row(y++, tr("common.name"), nameField);
+        row(y++, tr("editor.pattern"), patternField);
         JPanel opts = flow(regexBox, caseBox);
         row(y++, "", opts);
         row(y++, "", patternError);
-        row(y++, "Applies to:", flow(scopeLine, scopeMatch));
-        row(y++, "Text color:", fgField);
-        row(y++, "Background:", bgField);
+        row(y++, tr("editor.appliesTo"), flow(scopeLine, scopeMatch));
+        row(y++, tr("editor.textColorLabel"), fgField);
+        row(y++, tr("editor.backgroundLabel"), bgField);
         JPanel fontAttrs = new JPanel(new GridBagLayout());
-        attr(fontAttrs, 0, 0, "Bold", boldBox);
-        attr(fontAttrs, 1, 0, "Italic", italicBox);
-        attr(fontAttrs, 0, 1, "Underline", underlineBox);
-        attr(fontAttrs, 1, 1, "Strikethrough", strikeBox);
-        row(y++, "Font:", fontAttrs);
+        attr(fontAttrs, 0, 0, tr("editor.bold"), boldBox);
+        attr(fontAttrs, 1, 0, tr("editor.italic"), italicBox);
+        attr(fontAttrs, 0, 1, tr("editor.underline"), underlineBox);
+        attr(fontAttrs, 1, 1, tr("editor.strikethrough"), strikeBox);
+        row(y++, tr("editor.font"), fontAttrs);
         GridBagConstraints filler = new GridBagConstraints();
         filler.gridy = y;
         filler.weighty = 1;
@@ -262,7 +264,7 @@ final class HighlightEditor extends JDialog {
             c.addActionListener(e -> store());
             c.setRenderer(new TriRenderer());
         }
-        boldBox.setToolTipText("Inherit: keep what the layers below use");
+        boldBox.setToolTipText(tr("editor.inherit.tip"));
         JScrollPane sp = new JScrollPane(form);
         sp.setBorder(null);
         sp.setMinimumSize(new Dimension(320, 200));
@@ -312,13 +314,13 @@ final class HighlightEditor extends JDialog {
 
     private JComponent createButtons() {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        JButton ok = button("OK", () -> {
+        JButton ok = button(tr("common.ok"), () -> {
             apply();
             dispose();
         });
         p.add(ok);
-        p.add(button("Cancel", this::dispose));
-        p.add(button("Apply", this::apply));
+        p.add(button(tr("common.cancel"), this::dispose));
+        p.add(button(tr("common.apply"), this::apply));
         getRootPane().setDefaultButton(ok);
         return p;
     }
@@ -326,6 +328,12 @@ final class HighlightEditor extends JDialog {
     private static JButton button(String text, Runnable r) {
         JButton b = new JButton(text);
         b.addActionListener(e -> r.run());
+        return b;
+    }
+
+    private static JButton button(String text, String tip, Runnable r) {
+        JButton b = button(text, r);
+        b.setToolTipText(tip);
         return b;
     }
 
@@ -353,7 +361,7 @@ final class HighlightEditor extends JDialog {
     }
 
     private void addProfile(boolean duplicate) {
-        String name = askName(duplicate ? profile.getName() + " copy" : "New profile");
+        String name = askName(duplicate ? tr("common.copyName", profile.getName()) : tr("editor.newProfileName"));
         if (name == null) {
             return;
         }
@@ -366,7 +374,7 @@ final class HighlightEditor extends JDialog {
 
     private void renameProfile() {
         if (HighlightProfile.DEFAULT_NAME.equals(profile.getName())) {
-            JOptionPane.showMessageDialog(this, "The default profile cannot be renamed.");
+            JOptionPane.showMessageDialog(this, tr("editor.cannotRenameDefault"));
             return;
         }
         String name = askName(profile.getName());
@@ -378,11 +386,11 @@ final class HighlightEditor extends JDialog {
 
     private void deleteProfile() {
         if (HighlightProfile.DEFAULT_NAME.equals(profile.getName())) {
-            JOptionPane.showMessageDialog(this, "The default profile cannot be deleted.");
+            JOptionPane.showMessageDialog(this, tr("editor.cannotDeleteDefault"));
             return;
         }
-        if (JOptionPane.showConfirmDialog(this, "Delete profile “" + profile.getName() + "”?",
-                "Delete Profile", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+        if (JOptionPane.showConfirmDialog(this, tr("editor.deleteProfileConfirm", profile.getName()),
+                tr("editor.deleteProfileTitle"), JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
             profiles.remove(profile);
             reloadProfileCombo(profiles.getFirst());
             selectProfile(profiles.getFirst());
@@ -390,14 +398,14 @@ final class HighlightEditor extends JDialog {
     }
 
     private String askName(String initial) {
-        String name = (String) JOptionPane.showInputDialog(this, "Profile name:", "Profile",
+        String name = (String) JOptionPane.showInputDialog(this, tr("editor.profileName"), tr("editor.profileTitle"),
                 JOptionPane.PLAIN_MESSAGE, null, null, initial);
         if (name == null || name.isBlank()) {
             return null;
         }
         String n = name.trim();
         if (profiles.stream().anyMatch(p -> p.getName().equals(n) && p != profile)) {
-            JOptionPane.showMessageDialog(this, "A profile named “" + n + "” already exists.");
+            JOptionPane.showMessageDialog(this, tr("editor.profileExists", n));
             return null;
         }
         return n;
@@ -406,7 +414,7 @@ final class HighlightEditor extends JDialog {
     // ------------------------------------------------------------------ rules
 
     private void addRule() {
-        HighlightRule r = new HighlightRule("New rule", "", Scope.MATCH, null, "#C8E6FF");
+        HighlightRule r = new HighlightRule(tr("editor.newRule"), "", Scope.MATCH, null, "#C8E6FF");
         int at = Math.max(0, table.getSelectedRow());
         profile.getRules().add(at, r);
         tableModel.fireTableDataChanged();
@@ -418,7 +426,7 @@ final class HighlightEditor extends JDialog {
         int i = table.getSelectedRow();
         if (i >= 0) {
             HighlightRule copy = profile.getRules().get(i).copy();
-            copy.setName(copy.getName() + " copy");
+            copy.setName(tr("common.copyName", copy.getName()));
             profile.getRules().add(i + 1, copy);
             tableModel.fireTableDataChanged();
             table.setRowSelectionInterval(i + 1, i + 1);
@@ -557,7 +565,8 @@ final class HighlightEditor extends JDialog {
     // ------------------------------------------------------------------ table
 
     private final class RuleTableModel extends AbstractTableModel {
-        private final String[] columns = {"On", "Rule", "Applies to", "Pattern"};
+        private final String[] columns = {tr("editor.col.on"), tr("editor.col.rule"), tr("editor.col.appliesTo"),
+                tr("editor.col.pattern")};
 
         @Override
         public int getRowCount() {
@@ -590,7 +599,7 @@ final class HighlightEditor extends JDialog {
             return switch (c) {
                 case 0 -> rule.isEnabled();
                 case 1 -> rule;
-                case 2 -> rule.getScope() == Scope.LINE ? "Line" : "Match";
+                case 2 -> tr(rule.getScope() == Scope.LINE ? "editor.scope.line" : "editor.scope.match");
                 default -> rule.getPattern();
             };
         }
@@ -654,7 +663,7 @@ final class HighlightEditor extends JDialog {
         @Override
         public Component getListCellRendererComponent(JList<?> l, Object v, int i, boolean sel, boolean focus) {
             super.getListCellRendererComponent(l, v, i, sel, focus);
-            if ("Inherit".equals(v) && !sel) {
+            if (TRI[0].equals(v) && !sel) {
                 setForeground(UIManager.getColor("Label.disabledForeground"));
             }
             return this;
@@ -666,8 +675,8 @@ final class HighlightEditor extends JDialog {
      * color as the log view does; keeps it as chosen, with the kind of background it was chosen on.
      */
     private final class ColorField extends JPanel {
-        private final JCheckBox set = new JCheckBox("set");
-        private final JButton choose = new JButton("Choose…");
+        private final JCheckBox set = new JCheckBox(tr("editor.colorSet"));
+        private final JButton choose = new JButton(tr("editor.choose"));
         private final String title;
         private final ColorDialog.Role role;
         private Color color;
@@ -681,7 +690,7 @@ final class HighlightEditor extends JDialog {
             add(set);
             add(Box.createHorizontalStrut(8));
             add(choose);
-            set.setToolTipText("Unset: inherit the color of the layer below");
+            set.setToolTipText(tr("editor.colorSet.tip"));
             set.addActionListener(e -> {
                 if (set.isSelected() && color == null) {
                     pick();
@@ -740,10 +749,9 @@ final class HighlightEditor extends JDialog {
         private void update() {
             Color c = shown(get());
             choose.setIcon(Icons.swatch(c, 28, 14));
-            choose.setText(c == null ? "inherit" : HighlightRule.formatColor(c));
+            choose.setText(c == null ? tr("editor.inheritColor") : HighlightRule.formatColor(c));
             choose.setToolTipText(c == null || c.equals(get()) ? null
-                    : "Chosen as " + HighlightRule.formatColor(get()) + " on a " + (onDark ? "dark" : "light")
-                    + " background, adapted to this one");
+                    : tr(onDark ? "editor.adaptedFromDark" : "editor.adaptedFromLight", HighlightRule.formatColor(get())));
         }
 
         @Override

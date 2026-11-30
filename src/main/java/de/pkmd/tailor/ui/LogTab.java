@@ -16,10 +16,14 @@ import java.util.ArrayList;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.function.LongConsumer;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import static de.pkmd.tailor.Messages.tr;
+import static de.pkmd.tailor.Messages.trn;
 
 /**
  * One open log file: the main view, the lines matching the window's filter, searches with the
@@ -52,7 +56,7 @@ public final class LogTab extends JPanel {
         view = new LogView(cfg);
         view.setHighlighter(highlighter);
         view.setFollow(state != null && state.follow != null ? state.follow : owner.settings().followTail);
-        view.setPlaceholder("Opening " + file.path() + " …");
+        view.setPlaceholder(tr("tab.opening", file.path()));
         view.setZoomHandler(owner::zoom);
         view.addChangeListener(() -> owner.tabStatusChanged(this));
 
@@ -199,10 +203,10 @@ public final class LogTab extends JPanel {
             firstContent = false;
         }
         view.setPlaceholder(switch (file.state()) {
-            case OPENING -> "Opening …";
-            case MISSING -> "File not found – waiting for it to appear: " + file.path();
-            case ERROR -> "Cannot read file: " + file.error();
-            default -> "(empty file)";
+            case OPENING -> tr("tab.openingShort");
+            case MISSING -> tr("tab.notFound", file.path());
+            case ERROR -> tr("tab.cannotRead", file.error());
+            default -> tr("tab.empty");
         });
         if (pendingRestore != null && idx.lineCount() > 0) {
             restorePosition();
@@ -250,7 +254,8 @@ public final class LogTab extends JPanel {
         if (!forward && from < 0) {
             from = view.lineCount() - 1;
         }
-        search(from, forward, q::matches, "“" + label + "”", result, line -> {
+        search(from, forward, q::matches, tr("search.text.searching", label),
+                pct -> tr("search.text.progress", label, pct), tr("search.text.notFound", label), result, line -> {
             String text = view.source().line(line);
             int[] r = hp == null ? null : forward ? nextRange(hp, text, 0) : prevRange(hp, text, text.length() + 1);
             if (r != null) {
@@ -288,7 +293,7 @@ public final class LogTab extends JPanel {
     void nextHighlighted(boolean forward) {
         Highlighter h = view.highlighter();
         if (!h.hasLineRules()) {
-            setMessage("The highlight profile has no line rules");
+            setMessage(tr("search.noLineRules"));
             return;
         }
         long caret = view.caretLine() >= 0 ? view.caretLine() : view.topLine();
@@ -296,11 +301,19 @@ public final class LogTab extends JPanel {
         if (!forward && from < 0) {
             from = view.lineCount() - 1;
         }
-        search(from, forward, h::matchesLineRule, "highlighted line", found -> { },
+        search(from, forward, h::matchesLineRule, tr("search.highlighted.searching"),
+                pct -> tr("search.highlighted.progress", pct), tr("search.highlighted.notFound"), found -> { },
                 line -> view.goToLine(line, true));
     }
 
-    private void search(long from, boolean forward, Predicate<String> pred, String what, Consumer<Boolean> onResult,
+    /**
+     * Searches the file for a line {@code pred} accepts, in the background.
+     *
+     * @param searching message while searching; {@code progress} with the percentage done
+     * @param notFound  message if no line is found
+     */
+    private void search(long from, boolean forward, Predicate<String> pred, String searching,
+                        IntFunction<String> progress, String notFound, Consumer<Boolean> onResult,
                         LongConsumer onFound) {
         cancelTask();
         LineIndex idx = file.index();
@@ -310,20 +323,20 @@ public final class LogTab extends JPanel {
         AtomicBoolean cancel = new AtomicBoolean();
         currentCancel = cancel;
         long total = idx.lineCount();
-        setMessage("Searching " + what + " …");
+        setMessage(searching);
         task = owner.background().submit(() -> {
             LineSearch.Result r;
             try {
                 r = LineSearch.find(file, idx, from, forward, true, pred,
                         line -> SwingUtilities.invokeLater(() -> {
                             if (!cancel.get()) {
-                                setMessage(String.format("Searching %s … %d%%", what,
-                                        forward ? line * 100 / total : 100 - line * 100 / total));
+                                setMessage(progress.apply(
+                                        (int) (forward ? line * 100 / total : 100 - line * 100 / total)));
                             }
                         }),
                         cancel::get);
             } catch (IOException | RuntimeException e) {
-                SwingUtilities.invokeLater(() -> setMessage("Search failed: " + e.getMessage()));
+                SwingUtilities.invokeLater(() -> setMessage(tr("search.failed", e.getMessage())));
                 return;
             }
             LineSearch.Result result = r;
@@ -334,12 +347,11 @@ public final class LogTab extends JPanel {
                 if (result.found()) {
                     onFound.accept(result.line());
                     setMessage(result.wrapped()
-                            ? (forward ? "Reached the end, continued from the top"
-                            : "Reached the top, continued from the end")
+                            ? tr(forward ? "search.wrappedToTop" : "search.wrappedToEnd")
                             : null);
                     onResult.accept(true);
                 } else {
-                    setMessage("No " + what + " found");
+                    setMessage(notFound);
                     onResult.accept(false);
                 }
             });
@@ -362,17 +374,17 @@ public final class LogTab extends JPanel {
         LineIndex idx = file.index();
         StringBuilder sb = new StringBuilder();
         switch (file.state()) {
-            case INDEXING -> sb.append(String.format("Indexing %d%%", (int) (file.progress() * 100)));
-            case MISSING -> sb.append("Missing");
-            case ERROR -> sb.append("Error");
-            case OPENING -> sb.append("Opening");
-            case LIVE -> sb.append("Live");
+            case INDEXING -> sb.append(tr("state.indexing", (int) (file.progress() * 100)));
+            case MISSING -> sb.append(tr("state.missing"));
+            case ERROR -> sb.append(tr("state.error"));
+            case OPENING -> sb.append(tr("state.opening"));
+            case LIVE -> sb.append(tr("state.live"));
         }
-        sb.append("   ").append(Format.count(idx.lineCount())).append(" lines   ")
+        sb.append("   ").append(trn("status.lines", idx.lineCount(), Format.count(idx.lineCount()))).append("   ")
                 .append(Format.bytes(file.fileSize())).append("   ")
                 .append(file.encoding().displayName());
         if (view.caretLine() >= 0) {
-            sb.append("   Ln ").append(Format.count(view.caretLine() + 1));
+            sb.append("   ").append(tr("status.caretLine", Format.count(view.caretLine() + 1)));
         }
         return sb.toString();
     }

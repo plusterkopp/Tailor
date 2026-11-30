@@ -1,5 +1,6 @@
 package de.pkmd.tailor.ui;
 
+import de.pkmd.tailor.Messages;
 import de.pkmd.tailor.highlight.HighlightRule;
 import de.pkmd.tailor.highlight.Highlighter;
 import de.pkmd.tailor.settings.Settings;
@@ -30,6 +31,8 @@ import java.nio.charset.Charset;
 import java.util.List;
 import java.util.TreeSet;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /** Preferences: font and spacing, files and polling, appearance. */
 final class SettingsDialog extends JDialog {
 
@@ -37,24 +40,25 @@ final class SettingsDialog extends JDialog {
     private final Settings settings;
 
     private final JComboBox<String> fontFamily = new JComboBox<>();
-    private final JCheckBox monospacedOnly = new JCheckBox("Monospaced fonts only", true);
+    private final JCheckBox monospacedOnly = new JCheckBox(tr("settings.monospacedOnly"), true);
     private final JSpinner fontSize = spinner(13, 6, 72);
     private final JSpinner lineGap = spinner(2, 0, 64);
     private final JSpinner wrapGap = spinner(0, 0, 64);
     private final JSpinner tabWidth = spinner(4, 1, 16);
-    private final JCheckBox wrap = new JCheckBox("Wrap long lines");
-    private final JCheckBox lineNumbers = new JCheckBox("Show line numbers");
-    private final JCheckBox follow = new JCheckBox("Follow the end of newly opened files");
+    private final JCheckBox wrap = new JCheckBox(tr("settings.wrap"));
+    private final JCheckBox lineNumbers = new JCheckBox(tr("settings.lineNumbers"));
+    private final JCheckBox follow = new JCheckBox(tr("settings.follow"));
     private final JSpinner pollInterval = spinner(500, 50, 60_000);
     private final JSpinner maxLine = spinner(1, 1, Settings.MAX_LINE_KIB);
     private final JComboBox<String> maxLineUnit = new JComboBox<>(new String[]{"KiB", "MiB"});
     private final JComboBox<String> charset = new JComboBox<>();
     private final JComboBox<String> theme = new JComboBox<>(Settings.THEMES.toArray(new String[0]));
     private final JComboBox<String> tabPlacement = new JComboBox<>(new String[]{"Top", "Bottom", "Left", "Right"});
-    private final JCheckBox restoreSession = new JCheckBox("Reopen files and their state on startup");
-    private final ColorButton searchColor = new ColorButton("Search highlight", false);
-    private final ColorButton textFg = new ColorButton("Text color", true);
-    private final ColorButton textBg = new ColorButton("Background", true);
+    private final JComboBox<String> language = new JComboBox<>(languages());
+    private final JCheckBox restoreSession = new JCheckBox(tr("settings.restoreSession"));
+    private final ColorButton searchColor = new ColorButton(tr("settings.searchHighlight"), false);
+    private final ColorButton textFg = new ColorButton(tr("editor.textColor"), true);
+    private final ColorButton textBg = new ColorButton(tr("editor.background"), true);
     private final JSlider darkBackground = new JSlider(0, Settings.MAX_DARK_BACKGROUND_LIGHTNESS, 25);
     private final JLabel darkBackgroundValue = new JLabel();
     private final LogView preview;
@@ -65,7 +69,7 @@ final class SettingsDialog extends JDialog {
     }
 
     private SettingsDialog(MainFrame owner, Settings settings) {
-        super(owner, "Settings", true);
+        super(owner, tr("settings.title"), true);
         this.owner = owner;
         this.settings = settings;
         preview = new LogView(ViewConfig.from(settings));
@@ -76,8 +80,7 @@ final class SettingsDialog extends JDialog {
                 "2026-11-24 10:15:10,500 INFO  [main] Unicode: Ärger 日本語 Δελτα "
                         + "✓ →",
                 "\tat de.pkmd.app.Db.query(Db.java:117)",
-                "2026-11-24 10:15:11,000 WARN  [pool-1] Spacing: lines are separated by the line gap, "
-                        + "wrapped rows of one line by the wrap gap.")), true);
+                "2026-11-24 10:15:11,000 WARN  [pool-1] " + tr("settings.previewSpacing"))), true);
         darkPreview = new LogView(ViewConfig.darkPreview(settings));
         darkPreview.setPreferredSize(new Dimension(520, 64));
         darkPreview.setSource(LineSource.of(List.of(
@@ -86,14 +89,14 @@ final class SettingsDialog extends JDialog {
                 "2026-11-24 10:15:10,500 INFO  [main] de.pkmd.app.Server - Server started on port 8080")), true);
 
         JTabbedPane pages = new JTabbedPane();
-        pages.addTab("View", viewPage());
-        pages.addTab("Files", filesPage());
-        pages.addTab("Appearance", appearancePage());
+        pages.addTab(tr("settings.page.view"), viewPage());
+        pages.addTab(tr("settings.page.files"), filesPage());
+        pages.addTab(tr("settings.page.appearance"), appearancePage());
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        JButton ok = new JButton("OK");
-        JButton cancel = new JButton("Cancel");
-        JButton apply = new JButton("Apply");
+        JButton ok = new JButton(tr("common.ok"));
+        JButton cancel = new JButton(tr("common.cancel"));
+        JButton apply = new JButton(tr("common.apply"));
         ok.addActionListener(e -> {
             store();
             dispose();
@@ -121,20 +124,20 @@ final class SettingsDialog extends JDialog {
         monospacedOnly.addActionListener(e -> fillFonts((String) fontFamily.getSelectedItem()));
         JPanel fontRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         fontRow.add(fontFamily);
-        fontRow.add(new JLabel("  Size "));
+        fontRow.add(new JLabel("  " + tr("settings.size") + " "));
         fontRow.add(fontSize);
-        f.row("Font:", fontRow);
+        f.row(tr("editor.font"), fontRow);
         f.row("", monospacedOnly);
-        f.row("Space between lines:", withUnit(lineGap, "px"));
-        f.row("Space between wrapped rows:", withUnit(wrapGap, "px"));
-        f.row("Tab width:", withUnit(tabWidth, "columns"));
+        f.row(tr("settings.lineGap"), withUnit(lineGap, "px"));
+        f.row(tr("settings.wrapGap"), withUnit(wrapGap, "px"));
+        f.row(tr("settings.tabWidth"), withUnit(tabWidth, tr("settings.columns")));
         f.row("", wrap);
         f.row("", lineNumbers);
         f.row("", follow);
         JPanel p = new JPanel(new BorderLayout(0, 8));
         p.add(f, BorderLayout.NORTH);
         JPanel prev = new JPanel(new BorderLayout());
-        prev.setBorder(BorderFactory.createTitledBorder("Preview"));
+        prev.setBorder(BorderFactory.createTitledBorder(tr("editor.preview")));
         prev.add(preview);
         p.add(prev, BorderLayout.CENTER);
         for (JSpinner s : List.of(fontSize, lineGap, wrapGap, tabWidth)) {
@@ -148,8 +151,9 @@ final class SettingsDialog extends JDialog {
 
     private JComponent filesPage() {
         Form f = new Form();
-        f.row("Check files every:", withUnit(pollInterval, "ms"));
+        f.row(tr("settings.poll"), withUnit(pollInterval, "ms"));
         ((JSpinner.DefaultEditor) maxLine.getEditor()).getTextField().setColumns(7);
+        maxLineUnit.setRenderer(new NameRenderer(v -> tr("unit." + v)));
         maxLineUnit.addActionListener(e -> {
             // convert, so that the limit stays about the same
             int v = (Integer) maxLine.getValue();
@@ -166,27 +170,32 @@ final class SettingsDialog extends JDialog {
         maxLineRow.add(maxLine);
         maxLineRow.add(Box.createHorizontalStrut(4));
         maxLineRow.add(maxLineUnit);
-        maxLineRow.add(new JLabel("  longer lines are shown truncated (up to 1024 MiB)"));
-        f.row("Maximum line length:", maxLineRow);
+        maxLineRow.add(new JLabel("  " + tr("settings.maxLineHint")));
+        f.row(tr("settings.maxLine"), maxLineRow);
         charset.setEditable(true);
         for (String cs : List.of("UTF-8", "ISO-8859-1", "ISO-8859-15", "windows-1252", "UTF-16LE", "UTF-16BE")) {
             charset.addItem(cs);
         }
-        f.row("Encoding without BOM:", charset);
+        f.row(tr("settings.charset"), charset);
         f.row("", restoreSession);
-        f.row("", new JLabel("<html><small>Files are polled, never locked: writers can rotate, rename or delete "
-                + "them at any time.</small></html>"));
+        f.row("", new JLabel(tr("settings.pollHint")));
         return wrapNorth(f);
     }
 
     private JComponent appearancePage() {
         Form f = new Form();
-        f.row("Theme:", theme);
-        f.row("Tabs:", tabPlacement);
-        f.row("Text color:", textFg);
-        f.row("Background:", textBg);
-        f.row("Search highlight:", searchColor);
-        f.row("", new JLabel("<html><small>Text and background default to the theme's colors.</small></html>"));
+        language.setRenderer(new NameRenderer(v -> v.equals("") ? tr("settings.languageSystem",
+                Messages.languageName("")) : Messages.languageName((String) v)));
+        f.row(tr("settings.language"), language);
+        f.row("", new JLabel(tr("settings.languageHint")));
+        theme.setRenderer(new NameRenderer(v -> Themes.displayName((String) v)));
+        f.row(tr("settings.theme"), theme);
+        tabPlacement.setRenderer(new NameRenderer(v -> tr("placement." + v)));
+        f.row(tr("settings.tabs"), tabPlacement);
+        f.row(tr("editor.textColorLabel"), textFg);
+        f.row(tr("editor.backgroundLabel"), textBg);
+        f.row(tr("settings.searchHighlightLabel"), searchColor);
+        f.row("", new JLabel(tr("settings.colorsHint")));
         JPanel darkRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         darkBackground.setMajorTickSpacing(10);
         darkBackground.setPaintTicks(true);
@@ -194,12 +203,10 @@ final class SettingsDialog extends JDialog {
         darkRow.add(darkBackground);
         darkRow.add(Box.createHorizontalStrut(8));
         darkRow.add(darkBackgroundValue);
-        f.row("Dark background:", darkRow);
-        f.row("", new JLabel("<html><small>How dark the log background gets in dark themes: its OKLCH lightness, "
-                + "0 % is black.<br>Highlight colors chosen on a light background are adapted to it, and those "
-                + "chosen on dark to light backgrounds.</small></html>"));
+        f.row(tr("settings.darkBackground"), darkRow);
+        f.row("", new JLabel(tr("settings.darkHint")));
         JPanel prev = new JPanel(new BorderLayout());
-        prev.setBorder(BorderFactory.createTitledBorder("In dark themes"));
+        prev.setBorder(BorderFactory.createTitledBorder(tr("settings.darkPreview")));
         prev.add(darkPreview);
         JPanel p = new JPanel(new BorderLayout(0, 8));
         p.add(f, BorderLayout.NORTH);
@@ -222,6 +229,7 @@ final class SettingsDialog extends JDialog {
         maxLine.setValue(mib ? settings.maxLineKiB / 1024 : settings.maxLineKiB);
         charset.setSelectedItem(settings.defaultCharset);
         theme.setSelectedItem(settings.theme);
+        language.setSelectedItem(settings.language == null ? "" : settings.language);
         tabPlacement.setSelectedItem(settings.tabPlacement);
         restoreSession.setSelected(settings.restoreSession);
         searchColor.set(HighlightRule.parseColor(settings.searchHighlight));
@@ -247,6 +255,8 @@ final class SettingsDialog extends JDialog {
         s.defaultCharset = Charset.isSupported(cs) ? cs : "UTF-8";
         s.restoreSession = restoreSession.isSelected();
         s.tabPlacement = (String) tabPlacement.getSelectedItem();
+        String lang = (String) language.getSelectedItem();
+        s.language = lang == null || lang.isEmpty() ? null : lang;
         s.searchHighlight = HighlightRule.formatColor(searchColor.get());
         s.textForeground = HighlightRule.formatColor(textFg.get());
         s.textBackground = HighlightRule.formatColor(textBg.get());
@@ -307,6 +317,13 @@ final class SettingsDialog extends JDialog {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** "" for the system's language, then the tags of the languages there are texts for. */
+    private static String[] languages() {
+        List<String> l = new java.util.ArrayList<>(List.of(""));
+        l.addAll(Messages.LANGUAGES);
+        return l.toArray(new String[0]);
+    }
 
     private boolean maxLineInMiB() {
         return "MiB".equals(maxLineUnit.getSelectedItem());
@@ -406,7 +423,7 @@ final class SettingsDialog extends JDialog {
                 }
             });
             if (optional) {
-                JButton reset = new JButton("Default");
+                JButton reset = new JButton(tr("common.default"));
                 reset.addActionListener(e -> set(null));
                 add(javax.swing.Box.createHorizontalStrut(6));
                 add(reset);
@@ -416,7 +433,7 @@ final class SettingsDialog extends JDialog {
         void set(Color c) {
             color = c;
             button.setIcon(Icons.swatch(c, 28, 14));
-            button.setText(c == null ? "theme default" : HighlightRule.formatColor(c));
+            button.setText(c == null ? tr("settings.themeDefault") : HighlightRule.formatColor(c));
         }
 
         Color get() {

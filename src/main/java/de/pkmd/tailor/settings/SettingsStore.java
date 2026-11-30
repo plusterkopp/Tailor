@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /** Loads and saves {@link Settings} as JSON in the platform's configuration directory. */
 public final class SettingsStore {
 
@@ -56,11 +58,11 @@ public final class SettingsStore {
         try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             Settings s = GSON.fromJson(r, Settings.class);
             if (s == null) {
-                throw new IOException("empty file");
+                throw new IOException(tr("store.emptyFile"));
             }
             return s.normalize();
         } catch (JsonParseException e) {
-            throw new IOException("not a Tailor settings file: " + e.getMessage(), e);
+            throw new IOException(tr("store.notSettings", e.getMessage()), e);
         }
     }
 

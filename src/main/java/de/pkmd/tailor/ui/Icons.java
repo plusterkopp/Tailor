@@ -41,7 +41,8 @@ final class Icons {
         return List.of(appIcon(16), appIcon(32), appIcon(48), appIcon(128));
     }
 
-    private static Image appIcon(int s) {
+    /** The application icon at {@code s} × {@code s} pixels; also written as Windows icon by {@link WindowsIcon}. */
+    static BufferedImage appIcon(int s) {
         BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);

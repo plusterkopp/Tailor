@@ -74,22 +74,26 @@ Tailor needs Java 21 or newer. Download `tailor-<version>.jar` from
 java -jar tailor-<version>.jar [--fileset NAME] [--config FILE] [file...]
 ```
 
-Without arguments the last session is reopened.
+Without arguments the last session is reopened. A jar has no icon of its own; on Windows, a
+shortcut to it gets Tailor's icon from `tailor.ico`, which each release includes (shortcut
+Properties › Change Icon…).
 
 Settings live in `~/.config/tailor/settings.json` (Linux), `~/Library/Application Support/Tailor`
 (macOS) or `%APPDATA%\Tailor` (Windows); `--config FILE` uses another file (e.g. portable use).
 
 ## Build
 
-`mvn package` builds the same runnable jar as `target/tailor-<version>-all.jar`. In IntelliJ IDEA
-open the folder as a Maven project and use the shared run configuration *Tailor*.
+`mvn package` builds the same runnable jar as `target/tailor-<version>-all.jar`, and the icon as
+`target/tailor.ico`. In IntelliJ IDEA open the folder as a Maven project and use the shared run
+configuration *Tailor*.
 
 Tests: `mvn test`; the 5 GB sparse-file test runs with `mvn test -Dtailor.largeTests=true`.
 
 To release a version: set it in `pom.xml`, describe it in a `## <version>` section of
 `CHANGELOG.md`, commit, and push the tag `v<version>` (in IntelliJ IDEA: Git › New Tag, then push
-with *Push tags* checked). The *Release* workflow builds and tests the jar and publishes it as a
-GitHub release, with that section as notes.
+with *Push tags* checked, or push the tag alone from the branches popup: Tags › Push to origin).
+The *Release* workflow builds and tests the jar and publishes it with `tailor.ico` as a GitHub
+release, with that section as notes.
 
 ## Keyboard
 

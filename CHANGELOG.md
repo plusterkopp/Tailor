@@ -3,6 +3,10 @@
 Each section becomes the notes of the GitHub release of its version, so a line break in it is a
 line break there too.
 
+## 0.2.0 – not released yet
+
+- Releases include `tailor.ico`, Tailor's icon for Windows shortcuts to the jar.
+
 ## 0.1.0 – 2026-11-30
 
 The first release of Tailor, a cross-platform live log viewer in the spirit of BareTail. `tailor-0.1.0.jar` runs on Java 21 or newer:

@@ -117,7 +117,8 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- mvn exec:java  starts the viewer from the build directory -->
+            <!-- mvn exec:java  starts the viewer from the build directory. In the package phase, the
+                 plugin writes target/tailor.ico, Tailor's icon for Windows shortcuts to the jar. -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
@@ -125,6 +126,28 @@
                 <configuration>
                     <mainClass>${main.class}</mainClass>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>windows-icon</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>de.pkmd.tailor.ui.WindowsIcon</mainClass>
+                            <arguments>
+                                <argument>${project.build.directory}/tailor.ico</argument>
+                            </arguments>
+                            <systemProperties>
+                                <systemProperty>
+                                    <key>java.awt.headless</key>
+                                    <value>true</value>
+                                </systemProperty>
+                            </systemProperties>
+                            <cleanupDaemonThreads>false</cleanupDaemonThreads>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

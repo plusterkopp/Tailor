@@ -1,0 +1,50 @@
+# Publishes a release when a version tag like v0.1.0 is pushed: builds and tests the runnable jar
+# and attaches it as tailor-0.1.0.jar, with the "## 0.1.0" section of CHANGELOG.md as notes.
+# The version in pom.xml must match the tag.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## / { p = $2 == v; next } p' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no section '## $version'"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test
+        run: mvn -B -ntp package
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          jar="target/tailor-$version-all.jar"
+          if [ ! -f "$jar" ]; then
+            echo "::error::$jar was not built: the version in pom.xml must be $version"
+            exit 1
+          fi
+          cp "$jar" "$RUNNER_TEMP/tailor-$version.jar"
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/tailor-$version.jar" \
+            --title "Tailor $version" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

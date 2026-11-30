@@ -1,5 +1,6 @@
 package de.pkmd.tailor.ui;
 
+import de.pkmd.tailor.Tailor;
 import de.pkmd.tailor.highlight.HighlightProfile;
 import de.pkmd.tailor.highlight.HighlightRule;
 import de.pkmd.tailor.highlight.Highlighter;
@@ -909,8 +910,8 @@ public final class MainFrame extends JFrame {
         JMenu help = new JMenu(tr("menu.help"));
         help.add(item(tr("menu.shortcuts"), this::showShortcuts));
         help.add(item(tr("menu.about"), () -> JOptionPane.showMessageDialog(this,
-                tr("about.text", System.getProperty("java.version"), store.file()), tr("about.title"),
-                JOptionPane.INFORMATION_MESSAGE)));
+                tr("about.text", Tailor.version(), System.getProperty("java.version"), store.file()),
+                tr("about.title"), JOptionPane.INFORMATION_MESSAGE)));
         mb.add(help);
         return mb;
     }

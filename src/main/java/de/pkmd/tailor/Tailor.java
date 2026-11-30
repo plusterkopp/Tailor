@@ -22,6 +22,12 @@ public final class Tailor {
     private Tailor() {
     }
 
+    /** Tailor's version, from the jar's manifest; "dev" when running from the build directory. */
+    public static String version() {
+        String v = Tailor.class.getPackage().getImplementationVersion();
+        return v != null ? v : "dev";
+    }
+
     public static void main(String[] args) {
         List<Path> files = new ArrayList<>();
         String fileSet = null;

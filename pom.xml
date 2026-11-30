@@ -6,7 +6,7 @@
 
     <groupId>de.pkmd</groupId>
     <artifactId>tailor</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>jar</packaging>
 
     <name>Tailor</name>
@@ -72,6 +72,8 @@
                     <archive>
                         <manifest>
                             <mainClass>${main.class}</mainClass>
+                            <!-- Implementation-Version: shown in the About box -->
+                            <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                         </manifest>
                     </archive>
                 </configuration>

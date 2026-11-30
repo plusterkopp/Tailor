@@ -1,0 +1,21 @@
+# Changelog
+
+Each section becomes the notes of the GitHub release of its version, so a line break in it is a
+line break there too.
+
+## 0.1.0 – 2026-11-30
+
+The first release of Tailor, a cross-platform live log viewer in the spirit of BareTail. `tailor-0.1.0.jar` runs on Java 21 or newer:
+
+```
+java -jar tailor-0.1.0.jar [--fileset NAME] [--config FILE] [file...]
+```
+
+- Follows files live by polling, also on network shares and through truncation and rotation, and never locks them.
+- Handles large files (tested with 5 GB) and long lines (tested with 40 MB).
+- Highlights with regex or literal rules in profiles, whole lines or just the matched text, over the whole line however long it is. Rule colors adapt to light and dark themes.
+- Filter pane, find with highlight-all, bookmarks, go to line, jump to the next line colored by a rule.
+- Tabs on any side, file sets, the last session restored on start, settings export and import.
+- In English, German, French and Thai.
+
+The [README](https://github.com/plusterkopp/Tailor#readme) describes all features and the keyboard shortcuts.

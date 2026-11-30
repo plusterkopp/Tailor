@@ -53,13 +53,15 @@ public final class Tailor {
         System.setProperty("apple.laf.useScreenMenuBar", "true");
         System.setProperty("apple.awt.application.name", "Tailor");
         SettingsStore store = config != null ? new SettingsStore(Path.of(config)) : SettingsStore.forUser();
-        String set = fileSet;
-        SwingUtilities.invokeLater(() -> start(store, files, set));
-    }
-
-    private static void start(SettingsStore store, List<Path> files, String fileSet) {
+        // The language before anything of AWT: it loads the names of keys in menus and tooltips, like
+        // Ctrl and Shift, only once, in the language that is the default then
         Settings settings = store.load();
         Messages.setLanguage(settings.language);
+        String set = fileSet;
+        SwingUtilities.invokeLater(() -> start(store, settings, files, set));
+    }
+
+    private static void start(SettingsStore store, Settings settings, List<Path> files, String fileSet) {
         Messages.swingTexts().forEach(UIManager::put);
         Themes.apply(settings.theme);
         MainFrame frame = new MainFrame(store, settings);

@@ -59,8 +59,9 @@ Java 21, Swing + FlatLaf, no native code.
   queries, query history and window geometry are restored on the next start (autosaved every 30 s).
   Settings export/import (selectively: profiles, file sets, general settings, history).
 - **Languages**: English, German, French and Thai, following the system or the choice in Settings ›
-  Appearance (after a restart). Java's own dialogs and number formats follow too; for Thai, which
-  Java has no texts for, Tailor brings the texts of the option, color and file dialogs itself.
+  Appearance (after a restart). Java's own dialogs, the names of keys in menus and number formats
+  follow too; for Thai, which Java has no texts for, Tailor brings the texts of the option, color
+  and file dialogs itself.
 - Drag and drop of files onto the window; light and dark themes. The toolbar icons are drawn in
   code (no image files, sharp at any scale): open, file sets, wrap, find and filter in the theme's
   icon colors, follow and highlight rules in their own colors in every theme.

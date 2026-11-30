@@ -6,6 +6,7 @@ line break there too.
 ## 0.2.0 – not released yet
 
 - Releases include `tailor.ico`, Tailor's icon for Windows shortcuts to the jar.
+- Menus and tooltips show shortcuts in the language chosen in Settings: Ctrl+F, not Strg+F, in English on a German system.
 
 ## 0.1.0 – 2026-11-30
 

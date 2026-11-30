@@ -3,6 +3,7 @@ package de.pkmd.tailor;
 import de.pkmd.tailor.highlight.HighlightRule;
 import de.pkmd.tailor.highlight.Query;
 import de.pkmd.tailor.settings.Settings;
+import de.pkmd.tailor.ui.Themes;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -77,7 +78,7 @@ class MessagesTest {
 
     @Test
     void textsForJavasDialogsUseKeysJavaKnows() throws IOException {
-        javax.swing.UIManager.getDefaults(); // installs a look and feel
+        Themes.apply("Light"); // FlatLaf, as in Tailor: it has texts of its own, e.g. for tabs
         for (String key : bundle("_th").stringPropertyNames()) {
             if (key.startsWith("swing.")) {
                 String uiKey = key.substring("swing.".length());

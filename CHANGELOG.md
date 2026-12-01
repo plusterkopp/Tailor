@@ -3,7 +3,7 @@
 Each section becomes the notes of the GitHub release of its version and of its release
 candidates, so a line break in it is a line break there too.
 
-## 0.2.1
+## 0.2.1 – 2026-12-01
 
 Tailor 0.2.1 fixes the list of narrow fonts for tab titles and makes the explanations in the dialogs easy to read. To update, replace the jar; your settings are kept.
 

@@ -86,7 +86,7 @@ final class HighlightEditor extends JDialog {
     private final JTable table = new JTable(tableModel);
 
     private final JTextField nameField = new JTextField(24);
-    private final JTextField patternField = new JTextField(30);
+    private final PatternField patternField = new PatternField(30);
     private final JLabel patternError = new JLabel(" ");
     private final JCheckBox regexBox = new JCheckBox(tr("editor.regex"));
     private final JCheckBox caseBox = new JCheckBox(tr("common.matchCase"));
@@ -230,7 +230,6 @@ final class HighlightEditor extends JDialog {
         g.add(scopeLine);
         g.add(scopeMatch);
         patternError.setForeground(new Color(0xD03838));
-        patternField.setFont(new Font(Font.MONOSPACED, Font.PLAIN, patternField.getFont().getSize()));
 
         int y = 0;
         row(y++, tr("common.name"), nameField);
@@ -253,7 +252,7 @@ final class HighlightEditor extends JDialog {
         form.add(Box.createVerticalGlue(), filler);
 
         onChange(nameField, this::store);
-        onChange(patternField, this::store);
+        onChange(patternField.area(), this::store);
         regexBox.addActionListener(e -> store());
         caseBox.addActionListener(e -> store());
         scopeLine.addActionListener(e -> store());
@@ -283,7 +282,8 @@ final class HighlightEditor extends JDialog {
         f.gridy = y;
         f.weightx = 1;
         f.anchor = GridBagConstraints.LINE_START;
-        f.fill = c instanceof JTextField ? GridBagConstraints.HORIZONTAL : GridBagConstraints.NONE;
+        f.fill = c instanceof JTextField || c instanceof PatternField ? GridBagConstraints.HORIZONTAL
+                : GridBagConstraints.NONE;
         f.insets = new Insets(3, 0, 3, 0);
         form.add(c, f);
     }
@@ -651,7 +651,11 @@ final class HighlightEditor extends JDialog {
             setFont(new Font(Font.MONOSPACED, Font.PLAIN, t.getFont().getSize()));
             HighlightRule rule = (HighlightRule) t.getModel().getValueAt(r, 1);
             String err = rule.validate();
-            setToolTipText(err);
+            // the error, else the whole pattern if the column is too narrow for it
+            Insets in = getInsets();
+            boolean cut = getFontMetrics(getFont()).stringWidth(getText())
+                    > t.getColumnModel().getColumn(c).getWidth() - in.left - in.right;
+            setToolTipText(err != null ? err : cut ? getText() : null);
             if (err != null && !sel) {
                 setForeground(new Color(0xD03838));
             }

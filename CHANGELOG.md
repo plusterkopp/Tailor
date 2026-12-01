@@ -5,11 +5,14 @@ line break there too.
 
 ## 0.2.0 – not released yet
 
-- Releases include `tailor.ico`, Tailor's icon for Windows shortcuts to the jar.
-- Menus and tooltips show shortcuts in the language chosen in Settings: Ctrl+F, not Strg+F, in English on a German system.
-- The default profile highlights XML in log messages: tags in purple and end tags faded, so that the values stand out, also in XML written without spaces. Existing settings get the two rules on top of their default profile.
-- To fit more tabs, Settings › Appearance has a *File tabs* group with the tabs' position, a font for their titles, e.g. a condensed one (*Narrow fonts only* lists them), and the tabs' height. The *View* page is now called *Log View*.
-- The rule editor's pattern field wraps long patterns onto up to four lines, so that they can be seen whole, and the rules list shows a pattern that is cut off as tooltip.
+Tailor 0.2.0 makes XML in log messages easier to read and fits more tabs. Like 0.1.0, `tailor-0.2.0.jar` runs on Java 21 or newer. To update, replace the jar; your settings are kept.
+
+- **XML in log messages:** the default profile colors XML tags purple and end tags a faded purple, so that the values between them stand out, also in XML written without spaces. Generics like `List<String>` and `<init>` in stack frames are left alone. Your default profile gets the two rules on top when 0.2.0 first starts; you can change or delete them in the rule editor, and deleted ones stay deleted.
+- **More tabs at a glance:** Settings › Appearance has a *File tabs* group with the tabs' position, a font for their titles, e.g. a condensed one (*Narrow fonts only* lists them), and the tabs' height. With the defaults, tabs look as before.
+- **Long patterns:** the rule editor's pattern field wraps long patterns onto up to four lines, so that they can be seen whole, and the rules list shows a pattern that is cut off as tooltip.
+- **Shortcuts in your language:** menus and tooltips name keys in the language chosen in Settings: Ctrl+F, not Strg+F, with English on a German system.
+- **Settings pages:** *View* is now called *Log View*, and the log colors on *Appearance* have a heading of their own.
+- **Windows icon:** releases include `tailor.ico` for shortcuts to the jar, which has no icon of its own (shortcut Properties › Change Icon…).
 
 ## 0.1.0 – 2026-11-30
 

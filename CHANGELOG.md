@@ -3,7 +3,7 @@
 Each section becomes the notes of the GitHub release of its version, so a line break in it is a
 line break there too.
 
-## 0.2.0 – not released yet
+## 0.2.0 – 2026-12-01
 
 Tailor 0.2.0 makes XML in log messages easier to read and fits more tabs. Like 0.1.0, `tailor-0.2.0.jar` runs on Java 21 or newer. To update, replace the jar; your settings are kept.
 

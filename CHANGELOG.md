@@ -3,15 +3,23 @@
 Each section becomes the notes of the GitHub release of its version, so a line break in it is a
 line break there too.
 
+## 0.2.1
+
+Tailor 0.2.1 fixes the list of narrow fonts for tab titles and makes the explanations in the dialogs easy to read. To update, replace the jar; your settings are kept.
+
+- **Narrow fonts:** *Narrow fonts only* (Settings › Appearance) lists the narrow typefaces in all their weights. 0.2.0 compared each font with the theme's font at the same size, which measured the size of the letters and the weight more than the width: on Windows it let script fonts through and kept only the light cuts of condensed typefaces.
+- **Font lists:** fonts that Java would show in its default font instead are left out, like some that Windows lists for its variable fonts.
+- **Readable explanations:** the explanations below settings and in the color dialog are as large as the other texts, not a third smaller. All explanations, also in the rule editor and the file sets, wrap to the width of their dialog and have a gray with enough contrast to read them easily.
+
 ## 0.2.0 – 2026-12-01
 
 Tailor 0.2.0 makes XML in log messages easier to read and fits more tabs. Like 0.1.0, `tailor-0.2.0.jar` runs on Java 21 or newer. To update, replace the jar; your settings are kept.
 
 - **XML in log messages:** the default profile colors XML tags purple and end tags a faded purple, so that the values between them stand out, also in XML written without spaces. Generics like `List<String>` and `<init>` in stack frames are left alone. Your default profile gets the two rules on top when 0.2.0 first starts; you can change or delete them in the rule editor, and deleted ones stay deleted.
-- **More tabs at a glance:** Settings › Appearance has a *File tabs* group with the tabs' position, a font for their titles, e.g. a condensed one (*Narrow fonts only* lists the narrow typefaces in all their weights), and the tabs' height. With the defaults, tabs look as before.
+- **More tabs at a glance:** Settings › Appearance has a *File tabs* group with the tabs' position, a font for their titles, e.g. a condensed one (*Narrow fonts only* lists them), and the tabs' height. With the defaults, tabs look as before.
 - **Long patterns:** the rule editor's pattern field wraps long patterns onto up to four lines, so that they can be seen whole, and the rules list shows a pattern that is cut off as tooltip.
 - **Shortcuts in your language:** menus and tooltips name keys in the language chosen in Settings: Ctrl+F, not Strg+F, with English on a German system.
-- **Settings pages:** *View* is now called *Log View*, and the log colors on *Appearance* have a heading of their own. Explanations in the dialogs are as large as the other texts, in a gray with enough contrast to read them easily.
+- **Settings pages:** *View* is now called *Log View*, and the log colors on *Appearance* have a heading of their own.
 - **Windows icon:** releases include `tailor.ico` for shortcuts to the jar, which has no icon of its own (shortcut Properties › Change Icon…).
 
 ## 0.1.0 – 2026-11-30

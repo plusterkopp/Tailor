@@ -53,6 +53,11 @@ public final class Settings {
     public int sideTabWidth;
 
     public List<HighlightProfile> profiles = new ArrayList<>();
+    /**
+     * Version of the default profile's rules, see {@link HighlightProfile#DEFAULT_RULES_VERSION}; 0
+     * before there were versions.
+     */
+    public int defaultRulesVersion;
     public List<FileSet> fileSets = new ArrayList<>();
     public List<String> recentFiles = new ArrayList<>();
     public List<String> findHistory = new ArrayList<>();
@@ -79,6 +84,7 @@ public final class Settings {
         }
         if (profiles.stream().noneMatch(p -> HighlightProfile.DEFAULT_NAME.equals(p.getName()))) {
             profiles.addFirst(HighlightProfile.createDefault());
+            defaultRulesVersion = HighlightProfile.DEFAULT_RULES_VERSION;
         }
         if (fileSets == null) {
             fileSets = new ArrayList<>();
@@ -119,6 +125,17 @@ public final class Settings {
             theme = "Light";
         }
         return this;
+    }
+
+    /**
+     * Adds the rules that came to the default profile since these settings were saved. Call after
+     * setting the language: their names are in it.
+     */
+    public void addNewDefaultRules() {
+        if (defaultRulesVersion < HighlightProfile.DEFAULT_RULES_VERSION) {
+            HighlightProfile.addNewDefaultRules(defaultProfile(), defaultRulesVersion);
+            defaultRulesVersion = HighlightProfile.DEFAULT_RULES_VERSION;
+        }
     }
 
     public HighlightProfile profile(String name) {

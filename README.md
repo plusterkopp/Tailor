@@ -19,7 +19,9 @@ Java 21, Swing + FlatLaf, no native code.
 - **Highlighting** with regex or literal rules in named profiles. Each attribute (text color, background,
   bold, italic, underline, strikethrough) is optional and inherited from the layer below:
   view defaults → line rules (whole line) → match rules (matched text). So a line rule can color
-  error lines while a match rule makes just the keyword bold. Rule editor with live preview.
+  error lines while a match rule makes just the keyword bold. Rule editor with live preview. The
+  default profile colors levels, exceptions, timestamps and stack frames, and XML in messages: tags
+  in a color of their own and end tags faded, so that the values stand out, also in XML without spaces.
   Rules apply to the whole line however long it is. On lines over 16 K characters, they are matched
   in the background, one rule per core at a time: the line shows right away, highlighted as far as
   the rules can tell from around what is visible, and gets the full highlighting when the scans are

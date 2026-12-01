@@ -57,6 +57,7 @@ public final class Tailor {
         // Ctrl and Shift, only once, in the language that is the default then
         Settings settings = store.load();
         Messages.setLanguage(settings.language);
+        settings.addNewDefaultRules();
         String set = fileSet;
         SwingUtilities.invokeLater(() -> start(store, settings, files, set));
     }

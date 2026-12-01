@@ -54,7 +54,9 @@ Java 21, Swing + FlatLaf, no native code.
   settings.
 - **Tabs** for multiple files (closable, middle-click, change indicator, top/bottom/left/right). On the
   left or right, titles are left-aligned and the strip can be dragged narrower than its longest title
-  (double-click its edge to fit it again); shortened titles show in full as tooltip.
+  (double-click its edge to fit it again); shortened titles show in full as tooltip. To fit more
+  tabs, their titles can have a font of their own, e.g. a condensed one (Settings › Appearance lists
+  the narrow fonts on request), and the tabs can be lower.
 - **File sets**: named groups of files (with wildcards, optionally only the newest match), per-file
   highlight profile and encoding; open with one click or `--fileset NAME`.
 - **State**: open files with their follow mode, position and bookmarks, the filter and find

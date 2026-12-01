@@ -166,7 +166,7 @@ public final class MainFrame extends JFrame {
         FileDropHandler drop = new FileDropHandler();
         setTransferHandler(drop);
         tabs.setTransferHandler(drop);
-        applyTabPlacement();
+        applyTabs();
 
         addWindowListener(new WindowAdapter() {
             @Override
@@ -563,7 +563,7 @@ public final class MainFrame extends JFrame {
     /** Re-applies all settings to the open tabs, e.g. after the settings dialog. */
     void applySettings() {
         settings.normalize();
-        applyTabPlacement();
+        applyTabs();
         poller.setInterval(settings.pollIntervalMs);
         viewConfig = ViewConfig.from(settings);
         highlighters.clear();
@@ -678,7 +678,7 @@ public final class MainFrame extends JFrame {
         }
     }
 
-    private void applyTabPlacement() {
+    private void applyTabs() {
         tabs.setTabPlacement(switch (settings.tabPlacement) {
             case "Bottom" -> JTabbedPane.BOTTOM;
             case "Left" -> JTabbedPane.LEFT;
@@ -686,6 +686,7 @@ public final class MainFrame extends JFrame {
             default -> JTabbedPane.TOP;
         });
         tabs.setSideWidth(settings.sideTabWidth);
+        tabs.setTitles(FileTabs.titleFont(settings.tabFontFamily, settings.tabFontSize), settings.tabHeight);
     }
 
     private void setWrap(boolean wrap) {

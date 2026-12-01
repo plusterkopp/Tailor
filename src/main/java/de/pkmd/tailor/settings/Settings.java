@@ -14,6 +14,8 @@ public final class Settings {
     /** Upper limit of {@link #maxLineKiB}: 1 GiB. */
     public static final int MAX_LINE_KIB = 1024 * 1024;
     public static final int MAX_DARK_BACKGROUND_LIGHTNESS = 50;
+    public static final int MIN_TAB_HEIGHT = 18;
+    public static final int MAX_TAB_HEIGHT = 64;
 
     // --- view
     /** Font family; null selects the first installed of a list of good monospaced fonts. */
@@ -51,6 +53,12 @@ public final class Settings {
     public String tabPlacement = "Top";
     /** Width of tabs on the left or right, in unscaled pixels; 0 fits them to their titles. */
     public int sideTabWidth;
+    /** Font family of the tab titles; null for the user interface's. */
+    public String tabFontFamily;
+    /** Font size of the tab titles; 0 for the user interface's. */
+    public int tabFontSize;
+    /** Height of the tabs in unscaled pixels, at least what their titles need; 0 for the theme's. */
+    public int tabHeight;
 
     public List<HighlightProfile> profiles = new ArrayList<>();
     /**
@@ -118,6 +126,11 @@ public final class Settings {
         maxLineKiB = clamp(maxLineKiB, 1, MAX_LINE_KIB);
         darkBackgroundLightness = clamp(darkBackgroundLightness, 0, MAX_DARK_BACKGROUND_LIGHTNESS);
         sideTabWidth = Math.max(0, sideTabWidth);
+        if (tabFontFamily != null && tabFontFamily.isBlank()) {
+            tabFontFamily = null;
+        }
+        tabFontSize = tabFontSize <= 0 ? 0 : clamp(tabFontSize, 6, 72);
+        tabHeight = tabHeight <= 0 ? 0 : clamp(tabHeight, MIN_TAB_HEIGHT, MAX_TAB_HEIGHT);
         if (language != null && !Messages.LANGUAGES.contains(language)) {
             language = null;
         }

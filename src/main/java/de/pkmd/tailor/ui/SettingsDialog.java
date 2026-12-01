@@ -15,10 +15,12 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSeparator;
 import javax.swing.JSlider;
 import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -33,8 +35,11 @@ import java.util.TreeSet;
 
 import static de.pkmd.tailor.Messages.tr;
 
-/** Preferences: font and spacing, files and polling, appearance. */
+/** Preferences: the log view, files and polling, appearance and tabs. */
 final class SettingsDialog extends JDialog {
+
+    /** Text for comparing the widths of fonts. */
+    private static final String SAMPLE = "The quick brown fox jumps over the lazy dog";
 
     private final MainFrame owner;
     private final Settings settings;
@@ -54,6 +59,10 @@ final class SettingsDialog extends JDialog {
     private final JComboBox<String> charset = new JComboBox<>();
     private final JComboBox<String> theme = new JComboBox<>(Settings.THEMES.toArray(new String[0]));
     private final JComboBox<String> tabPlacement = new JComboBox<>(new String[]{"Top", "Bottom", "Left", "Right"});
+    private final JComboBox<String> tabFont = new JComboBox<>();
+    private final JCheckBox narrowOnly = new JCheckBox(tr("settings.narrowOnly"));
+    private final JSpinner tabFontSize = spinner(12, 6, 72);
+    private final JSpinner tabHeight = spinner(32, Settings.MIN_TAB_HEIGHT, Settings.MAX_TAB_HEIGHT);
     private final JComboBox<String> language = new JComboBox<>(languages());
     private final JCheckBox restoreSession = new JCheckBox(tr("settings.restoreSession"));
     private final ColorButton searchColor = new ColorButton(tr("settings.searchHighlight"), false);
@@ -190,8 +199,20 @@ final class SettingsDialog extends JDialog {
         f.row("", new JLabel(tr("settings.languageHint")));
         theme.setRenderer(new NameRenderer(v -> Themes.displayName((String) v)));
         f.row(tr("settings.theme"), theme);
+        f.section(tr("settings.fileTabs"));
         tabPlacement.setRenderer(new NameRenderer(v -> tr("placement." + v)));
-        f.row(tr("settings.tabs"), tabPlacement);
+        f.row(tr("settings.tabPosition"), tabPlacement);
+        tabFont.setRenderer(new NameRenderer(v -> v.equals("") ? tr("settings.tabFontDefault",
+                UIManager.getFont("TabbedPane.font").getFamily()) : (String) v));
+        narrowOnly.addActionListener(e -> fillTabFonts((String) tabFont.getSelectedItem()));
+        JPanel tabFontRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        tabFontRow.add(tabFont);
+        tabFontRow.add(new JLabel("  " + tr("settings.size") + " "));
+        tabFontRow.add(tabFontSize);
+        f.row(tr("editor.font"), tabFontRow);
+        f.row("", narrowOnly);
+        f.row(tr("settings.tabHeight"), withUnit(tabHeight, "px"));
+        f.section(tr("settings.logColors"));
         f.row(tr("editor.textColorLabel"), textFg);
         f.row(tr("editor.backgroundLabel"), textBg);
         f.row(tr("settings.searchHighlightLabel"), searchColor);
@@ -231,6 +252,9 @@ final class SettingsDialog extends JDialog {
         theme.setSelectedItem(settings.theme);
         language.setSelectedItem(settings.language == null ? "" : settings.language);
         tabPlacement.setSelectedItem(settings.tabPlacement);
+        fillTabFonts(settings.tabFontFamily);
+        tabFontSize.setValue(settings.tabFontSize > 0 ? settings.tabFontSize : themeTabFontSize());
+        tabHeight.setValue(settings.tabHeight > 0 ? settings.tabHeight : themeTabHeight());
         restoreSession.setSelected(settings.restoreSession);
         searchColor.set(HighlightRule.parseColor(settings.searchHighlight));
         textFg.set(HighlightRule.parseColor(settings.textForeground));
@@ -255,6 +279,12 @@ final class SettingsDialog extends JDialog {
         s.defaultCharset = Charset.isSupported(cs) ? cs : "UTF-8";
         s.restoreSession = restoreSession.isSelected();
         s.tabPlacement = (String) tabPlacement.getSelectedItem();
+        String tabFamily = (String) tabFont.getSelectedItem();
+        s.tabFontFamily = tabFamily == null || tabFamily.isEmpty() ? null : tabFamily;
+        int tabSize = (Integer) tabFontSize.getValue();
+        s.tabFontSize = tabSize == themeTabFontSize() ? 0 : tabSize;
+        int height = (Integer) tabHeight.getValue();
+        s.tabHeight = height == themeTabHeight() ? 0 : height;
         String lang = (String) language.getSelectedItem();
         s.language = lang == null || lang.isEmpty() ? null : lang;
         s.searchHighlight = HighlightRule.formatColor(searchColor.get());
@@ -309,6 +339,48 @@ final class SettingsDialog extends JDialog {
             fontFamily.addItem(n);
         }
         fontFamily.setSelectedItem(select);
+    }
+
+    /** Fills the list of tab fonts: "" for the theme's, then the installed ones, or only the narrow ones. */
+    private void fillTabFonts(String select) {
+        TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(1, 1,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        int themeWidth = g.getFontMetrics(UIManager.getFont("TabbedPane.font").deriveFont(12f)).stringWidth(SAMPLE);
+        for (String fam : ViewConfig.installedFamilies()) {
+            if (!narrowOnly.isSelected() || isNarrow(g, fam, themeWidth)) {
+                names.add(fam);
+            }
+        }
+        g.dispose();
+        if (select != null && !select.isEmpty()) {
+            names.add(select);
+        }
+        tabFont.removeAllItems();
+        tabFont.addItem("");
+        for (String n : names) {
+            tabFont.addItem(n);
+        }
+        tabFont.setSelectedItem(select == null ? "" : select);
+    }
+
+    private static int themeTabFontSize() {
+        return UIManager.getFont("TabbedPane.font").getSize();
+    }
+
+    private static int themeTabHeight() {
+        int h = UIManager.getInt("TabbedPane.tabHeight");
+        return h > 0 ? h : 32;
+    }
+
+    /**
+     * True if {@code family} has Latin letters and writes them narrower than the theme's font does,
+     * by more than 8 %; {@code themeWidth} is the width of the sample in the theme's font at 12 pt.
+     */
+    private static boolean isNarrow(java.awt.Graphics2D g, String family, int themeWidth) {
+        Font f = new Font(family, Font.PLAIN, 12);
+        return f.canDisplayUpTo(SAMPLE) < 0 && g.getFontMetrics(f).stringWidth(SAMPLE) < themeWidth * 0.92;
     }
 
     private static boolean isMonospaced(java.awt.Graphics2D g, String family) {
@@ -389,6 +461,24 @@ final class SettingsDialog extends JDialog {
         Form() {
             super(new GridBagLayout());
             setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        }
+
+        /** A heading over the rows that follow, with a line beside it. */
+        void section(String title) {
+            JLabel l = new JLabel(title);
+            l.setFont(l.getFont().deriveFont(Font.BOLD));
+            GridBagConstraints h = new GridBagConstraints();
+            h.gridx = 0;
+            h.gridy = y;
+            h.anchor = GridBagConstraints.LINE_START;
+            h.insets = new Insets(14, 0, 4, 10);
+            add(l, h);
+            GridBagConstraints line = new GridBagConstraints();
+            line.gridx = 1;
+            line.gridy = y++;
+            line.fill = GridBagConstraints.HORIZONTAL;
+            line.insets = new Insets(14, 0, 4, 0);
+            add(new JSeparator(), line);
         }
 
         void row(String label, JComponent c) {

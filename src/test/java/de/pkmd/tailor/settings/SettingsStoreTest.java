@@ -31,6 +31,9 @@ class SettingsStoreTest {
         r.setUnderline(false);
         r.setBackground(new Color(0x3A2020), true);
         s.darkBackgroundLightness = 12;
+        s.tabFontFamily = "Arial Narrow";
+        s.tabFontSize = 11;
+        s.tabHeight = 20;
         s.profiles.add(new HighlightProfile("Mine", List.of(r)));
         FileEntry e = new FileEntry("/var/log/app/*.log", "Mine", "ISO-8859-1");
         e.setNewestOnly(true);
@@ -60,6 +63,9 @@ class SettingsStoreTest {
         assertTrue(r2.isBackgroundOnDark());
         assertEquals(false, r2.isForegroundOnDark());
         assertEquals(12, t.darkBackgroundLightness);
+        assertEquals("Arial Narrow", t.tabFontFamily);
+        assertEquals(11, t.tabFontSize);
+        assertEquals(20, t.tabHeight);
         FileEntry e2 = t.fileSets.getFirst().getFiles().getFirst();
         assertTrue(e2.isNewestOnly());
         assertEquals("error -heartbeat", t.filter.text);

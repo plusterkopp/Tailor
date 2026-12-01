@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Test;
 
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
+import javax.swing.UIManager;
+import javax.swing.plaf.UIResource;
+import java.awt.Font;
 import java.awt.Rectangle;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
@@ -15,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -95,6 +99,44 @@ class FileTabsTest {
         tabs.dispatchEvent(mouse(MouseEvent.MOUSE_PRESSED, narrow.x + narrow.width - 1, 2));
         assertEquals(0, tabs.sideWidth());
         assertEquals(List.of(width, 0), changes);
+    }
+
+    @Test
+    void lowTabsAndASmallerFontNeedLessSpace() {
+        Rectangle normal = tabs.getBoundsAt(1);
+        tabs.setTitles(null, 0);
+        layout();
+        assertEquals(normal, tabs.getBoundsAt(1), "the theme's height");
+        assertEquals(UIScale.scale(32), normal.height);
+
+        tabs.setTitles(null, 20);
+        layout();
+        Rectangle low = tabs.getBoundsAt(1);
+        assertTrue(low.height < normal.height, low.height + " < " + normal.height);
+        assertEquals(normal.width - UIScale.scale(2 * 6), low.width, 1, "less space left and right");
+        int needed = tabs.getFontMetrics(tabs.getFont()).getHeight() + UIScale.scale(4);
+        assertEquals(Math.max(UIScale.scale(20), needed), low.height, 1, "not lower than the title needs");
+
+        tabs.setTitles(FileTabs.titleFont(null, tabs.getFont().getSize() - 2), 20);
+        layout();
+        Rectangle small = tabs.getBoundsAt(1);
+        assertTrue(small.height <= low.height);
+        assertTrue(small.width < low.width);
+    }
+
+    @Test
+    void titleFontsFallBackToTheThemes() {
+        Font theme = UIManager.getFont("TabbedPane.font");
+        assertNull(FileTabs.titleFont(null, 0));
+        assertNull(FileTabs.titleFont("No Such Font 4711", 0));
+        Font f = FileTabs.titleFont("No Such Font 4711", 10);
+        assertEquals(theme.getFamily(), f.getFamily());
+        assertEquals(10, f.getSize());
+        assertFalse(f instanceof UIResource, "a change of theme keeps it");
+        tabs.setTitles(f, 7);
+        assertEquals(f, tabs.getFont());
+        tabs.setTitles(null, 7);
+        assertEquals(theme, tabs.getFont());
     }
 
     @Test

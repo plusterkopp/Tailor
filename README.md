@@ -94,11 +94,14 @@ configuration *Tailor*.
 
 Tests: `mvn test`; the 5 GB sparse-file test runs with `mvn test -Dtailor.largeTests=true`.
 
-To release a version: set it in `pom.xml`, describe it in a `## <version>` section of
-`CHANGELOG.md`, commit, and push the tag `v<version>` (in IntelliJ IDEA: Git › New Tag, then push
-with *Push tags* checked, or push the tag alone from the branches popup: Tags › Push to origin).
-The *Release* workflow builds and tests the jar and publishes it with `tailor.ico` as a GitHub
-release, with that section as notes.
+To release a version: set it in `pom.xml` without `-SNAPSHOT`, describe it in a
+`## <version> – <date>` section of `CHANGELOG.md`, commit and push. Test the jar of that commit,
+then tag the commit `v<version>` and push the tag on its own (in IntelliJ IDEA: Git › New Tag, then
+in the branches popup: Tags › the tag › Push to origin; otherwise leave *Push tags* unchecked). The
+*Release* workflow builds and tests the jar and publishes it with `tailor.ico` as a GitHub release,
+with that section as notes. To test on other machines first, tag the commit `v<version>-rc1` (rc2
+and so on for later candidates): that publishes a pre-release with `tailor-<version>-rc1.jar`.
+Once released, a tag stays where it is; fixes go into the next version.
 
 ## Keyboard
 

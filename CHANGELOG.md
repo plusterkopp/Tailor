@@ -1,7 +1,7 @@
 # Changelog
 
-Each section becomes the notes of the GitHub release of its version, so a line break in it is a
-line break there too.
+Each section becomes the notes of the GitHub release of its version and of its release
+candidates, so a line break in it is a line break there too.
 
 ## 0.2.1
 

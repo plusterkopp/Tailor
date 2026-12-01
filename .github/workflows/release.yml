@@ -1,6 +1,8 @@
 # Publishes a release when a version tag like v0.1.0 is pushed: builds and tests the runnable jar
 # and attaches it as tailor-0.1.0.jar, together with tailor.ico for Windows shortcuts, with the
 # "## 0.1.0" section of CHANGELOG.md as notes. The version in pom.xml must match the tag.
+# A tag like v0.1.0-rc1 on the same commit publishes a release candidate for testing first: a
+# pre-release with tailor-0.1.0-rc1.jar and the same notes, which GitHub does not show as latest.
 name: Release
 
 on:
@@ -16,14 +18,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Release notes
+      - name: Version and release notes
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          awk -v v="$version" '/^## / { p = $2 == v; next } p' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc[0-9]+)?$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is no release tag: they are v1.2.3, or v1.2.3-rc1 for a release candidate"
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          candidate="${BASH_REMATCH[2]}"
+          {
+            echo "VERSION=$version"
+            echo "NAME=${GITHUB_REF_NAME#v}"
+            echo "PRERELEASE=${candidate:+true}"
+          } >> "$GITHUB_ENV"
+          awk -v v="$version" '/^## / { p = $2 == v; next } p' CHANGELOG.md | sed '/./,$!d' > "$RUNNER_TEMP/section.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/section.md"; then
             echo "::error::CHANGELOG.md has no section '## $version'"
             exit 1
           fi
+          {
+            if [ -n "$candidate" ]; then
+              echo "A release candidate of Tailor $version, for testing: if nothing turns up, $version is released from the same commit."
+              echo
+            fi
+            cat "$RUNNER_TEMP/section.md"
+          } > "$RUNNER_TEMP/notes.md"
 
       - uses: actions/setup-java@v6
         with:
@@ -39,12 +58,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          jar="target/tailor-$version-all.jar"
+          jar="target/tailor-$VERSION-all.jar"
           if [ ! -f "$jar" ]; then
-            echo "::error::$jar was not built: the version in pom.xml must be $version"
+            echo "::error::$jar was not built: the version in pom.xml must be $VERSION"
             exit 1
           fi
-          cp "$jar" "$RUNNER_TEMP/tailor-$version.jar"
-          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/tailor-$version.jar" target/tailor.ico \
-            --title "Tailor $version" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          cp "$jar" "$RUNNER_TEMP/tailor-$NAME.jar"
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/tailor-$NAME.jar" target/tailor.ico \
+            --title "Tailor $NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag ${PRERELEASE:+--prerelease}

@@ -122,13 +122,12 @@ final class ColorDialog {
             g.gridwidth = 3;
             g.anchor = GridBagConstraints.LINE_START;
             g.insets = new Insets(4, 0, 0, 0);
-            gamut.setForeground(UIManager.getColor("Label.disabledForeground"));
+            gamut.setForeground(Hint.color());
             add(gamut, g);
-            JLabel hint = new JLabel(tr("color.hint"));
-            hint.setForeground(UIManager.getColor("Label.disabledForeground"));
             g.gridy = 4;
+            g.fill = GridBagConstraints.HORIZONTAL;
             g.insets = new Insets(6, 0, 0, 0);
-            add(hint, g);
+            add(Hint.label(tr("color.hint"), 300), g);
 
             lightness.onChange(() -> fromRamps());
             chroma.onChange(() -> fromRamps());

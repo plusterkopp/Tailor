@@ -38,9 +38,6 @@ import static de.pkmd.tailor.Messages.tr;
 /** Preferences: the log view, files and polling, appearance and tabs. */
 final class SettingsDialog extends JDialog {
 
-    /** Text for comparing the widths of fonts. */
-    private static final String SAMPLE = "The quick brown fox jumps over the lazy dog";
-
     private final MainFrame owner;
     private final Settings settings;
 
@@ -187,7 +184,7 @@ final class SettingsDialog extends JDialog {
         }
         f.row(tr("settings.charset"), charset);
         f.row("", restoreSession);
-        f.row("", new JLabel(tr("settings.pollHint")));
+        f.hint(tr("settings.pollHint"));
         return wrapNorth(f);
     }
 
@@ -196,7 +193,7 @@ final class SettingsDialog extends JDialog {
         language.setRenderer(new NameRenderer(v -> v.equals("") ? tr("settings.languageSystem",
                 Messages.languageName("")) : Messages.languageName((String) v)));
         f.row(tr("settings.language"), language);
-        f.row("", new JLabel(tr("settings.languageHint")));
+        f.hint(tr("settings.languageHint"));
         theme.setRenderer(new NameRenderer(v -> Themes.displayName((String) v)));
         f.row(tr("settings.theme"), theme);
         f.section(tr("settings.fileTabs"));
@@ -216,7 +213,7 @@ final class SettingsDialog extends JDialog {
         f.row(tr("editor.textColorLabel"), textFg);
         f.row(tr("editor.backgroundLabel"), textBg);
         f.row(tr("settings.searchHighlightLabel"), searchColor);
-        f.row("", new JLabel(tr("settings.colorsHint")));
+        f.hint(tr("settings.colorsHint"));
         JPanel darkRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         darkBackground.setMajorTickSpacing(10);
         darkBackground.setPaintTicks(true);
@@ -225,7 +222,7 @@ final class SettingsDialog extends JDialog {
         darkRow.add(Box.createHorizontalStrut(8));
         darkRow.add(darkBackgroundValue);
         f.row(tr("settings.darkBackground"), darkRow);
-        f.row("", new JLabel(tr("settings.darkHint")));
+        f.hint(tr("settings.darkHint"));
         JPanel prev = new JPanel(new BorderLayout());
         prev.setBorder(BorderFactory.createTitledBorder(tr("settings.darkPreview")));
         prev.add(darkPreview);
@@ -325,7 +322,7 @@ final class SettingsDialog extends JDialog {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(1, 1,
                 java.awt.image.BufferedImage.TYPE_INT_RGB);
         java.awt.Graphics2D g = img.createGraphics();
-        for (String fam : ViewConfig.installedFamilies()) {
+        for (String fam : Fonts.shown()) {
             if (!monospacedOnly.isSelected() || isMonospaced(g, fam)) {
                 names.add(fam);
             }
@@ -344,16 +341,7 @@ final class SettingsDialog extends JDialog {
     /** Fills the list of tab fonts: "" for the theme's, then the installed ones, or only the narrow ones. */
     private void fillTabFonts(String select) {
         TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(1, 1,
-                java.awt.image.BufferedImage.TYPE_INT_RGB);
-        java.awt.Graphics2D g = img.createGraphics();
-        int themeWidth = g.getFontMetrics(UIManager.getFont("TabbedPane.font").deriveFont(12f)).stringWidth(SAMPLE);
-        for (String fam : ViewConfig.installedFamilies()) {
-            if (!narrowOnly.isSelected() || isNarrow(g, fam, themeWidth)) {
-                names.add(fam);
-            }
-        }
-        g.dispose();
+        names.addAll(narrowOnly.isSelected() ? Fonts.narrow() : Fonts.shown());
         if (select != null && !select.isEmpty()) {
             names.add(select);
         }
@@ -372,15 +360,6 @@ final class SettingsDialog extends JDialog {
     private static int themeTabHeight() {
         int h = UIManager.getInt("TabbedPane.tabHeight");
         return h > 0 ? h : 32;
-    }
-
-    /**
-     * True if {@code family} has Latin letters and writes them narrower than the theme's font does,
-     * by more than 8 %; {@code themeWidth} is the width of the sample in the theme's font at 12 pt.
-     */
-    private static boolean isNarrow(java.awt.Graphics2D g, String family, int themeWidth) {
-        Font f = new Font(family, Font.PLAIN, 12);
-        return f.canDisplayUpTo(SAMPLE) < 0 && g.getFontMetrics(f).stringWidth(SAMPLE) < themeWidth * 0.92;
     }
 
     private static boolean isMonospaced(java.awt.Graphics2D g, String family) {
@@ -479,6 +458,16 @@ final class SettingsDialog extends JDialog {
             line.fill = GridBagConstraints.HORIZONTAL;
             line.insets = new Insets(14, 0, 4, 0);
             add(new JSeparator(), line);
+        }
+
+        /** An explanation of the row above, as wide as the fields and wrapped to that. */
+        void hint(String text) {
+            GridBagConstraints h = new GridBagConstraints();
+            h.gridx = 1;
+            h.gridy = y++;
+            h.fill = GridBagConstraints.HORIZONTAL;
+            h.insets = new Insets(0, 0, 4, 0);
+            add(Hint.label(text, 360), h);
         }
 
         void row(String label, JComponent c) {

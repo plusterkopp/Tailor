@@ -51,6 +51,11 @@ Java 21, Swing + FlatLaf, no native code.
   - **Simple** (for humans): `timeout order` both words, any order · `error | warn` either ·
     `-heartbeat` exclude · `"user 42"` phrase · `conn*refused` wildcard
   - **Regex**: full `java.util.regex`
+- **Query history**: find and filter each keep the last 100 queries used, with their syntax and
+  options (match case, for the filter also invert); the list at the query field (its arrow, or
+  Alt+↓) shows them next to each query, and picking one restores the query exactly. A query
+  counts as used when you press Enter or F3, open the list, move on from the bar, e.g. into the
+  results or the log, close the bar or quit Tailor.
 - **Fonts and Unicode**: any installed font; characters missing in it fall back to a font that has
   them (CJK, Greek, symbols). Tabs expanded, control characters made visible. UTF-8, UTF-16 (BOM or
   heuristic), any Java charset per file. NUL-preallocated files (IIS) are handled.
@@ -116,6 +121,7 @@ Once released, a tag stays where it is; fixes go into the next version.
 | ← / →, Shift+wheel, Ctrl+← / Ctrl+→ | scroll horizontally, to the start / end of the line (no wrap) |
 | Ctrl+F, F3 / Shift+F3 | find, next / previous |
 | Ctrl+Shift+F | filter pane |
+| Alt+↓ in the find or filter field | query history |
 | drag, double / triple click, Shift+click | select text, word, line; extend the selection |
 | Shift+↑ / ↓, Shift+PgUp / PgDn, Shift+Home / End | select whole lines |
 | Ctrl+C, Ctrl+Shift+C | copy the selection (or the current line), the selected lines whole |

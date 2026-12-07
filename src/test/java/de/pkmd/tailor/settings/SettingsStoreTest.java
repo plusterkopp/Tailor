@@ -2,6 +2,7 @@ package de.pkmd.tailor.settings;
 
 import de.pkmd.tailor.highlight.HighlightProfile;
 import de.pkmd.tailor.highlight.HighlightRule;
+import de.pkmd.tailor.highlight.Query;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -11,9 +12,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SettingsStoreTest {
@@ -47,7 +51,9 @@ class SettingsStoreTest {
         s.filter.divider = 321;
         s.fileSets.add(new FileSet("App", List.of(e)));
         s.session.add(e);
-        s.findHistory.add("needle");
+        s.findQueryHistory.add(new QueryEntry("needle", Query.Mode.TEXT, true, false));
+        s.filterQueryHistory.add(new QueryEntry("^\\d+ ERROR", Query.Mode.REGEX, false, true));
+        s.filterQueryHistory.add(new QueryEntry("error -heartbeat", Query.Mode.SIMPLE, false, false));
 
         SettingsStore store = new SettingsStore(dir.resolve("sub/settings.json"));
         store.save(s);
@@ -74,8 +80,97 @@ class SettingsStoreTest {
         assertEquals("needle", t.find.text);
         assertEquals(false, t.find.highlightAll);
         assertEquals(List.of(42L), t.session.getFirst().getState().bookmarks);
-        assertEquals(List.of("needle"), t.findHistory);
+        assertEquals(List.of(new QueryEntry("needle", Query.Mode.TEXT, true, false)), t.findQueryHistory);
+        assertEquals(List.of(new QueryEntry("^\\d+ ERROR", Query.Mode.REGEX, false, true),
+                new QueryEntry("error -heartbeat", Query.Mode.SIMPLE, false, false)), t.filterQueryHistory);
         assertTrue(t.findProfile(HighlightProfile.DEFAULT_NAME).isPresent());
+    }
+
+    @Test
+    void takesOverTheHistoryOfOlderVersions() throws IOException {
+        // as Tailor 0.2.1 wrote it: texts only, the syntax and options of the bars apart
+        SettingsStore store = new SettingsStore(dir.resolve("settings.json"));
+        Files.writeString(store.file(), """
+                {
+                  "findHistory": ["needle", "", "haystack", "needle"],
+                  "filterHistory": ["(ERROR|FATAL) .*", "timeout -heartbeat"],
+                  "filter": {"text": "(ERROR|FATAL) .*", "mode": "REGEX", "matchCase": true, "invert": true},
+                  "find": {"text": "needle", "mode": "TEXT", "matchCase": false}
+                }
+                """);
+        Settings s = store.load();
+        // with the syntax and match case selected last: what 0.2.1 used them with when picked
+        assertEquals(List.of(new QueryEntry("needle", Query.Mode.TEXT, false, false),
+                new QueryEntry("haystack", Query.Mode.TEXT, false, false)), s.findQueryHistory);
+        assertEquals(List.of(new QueryEntry("(ERROR|FATAL) .*", Query.Mode.REGEX, true, false),
+                new QueryEntry("timeout -heartbeat", Query.Mode.REGEX, true, false)), s.filterQueryHistory);
+        assertNull(s.findHistory);
+        assertNull(s.filterHistory);
+        assertEquals("(ERROR|FATAL) .*", s.filter.text);
+        assertTrue(s.filter.invert);
+
+        // written in the new form only, and read back the same
+        store.save(s);
+        String json = Files.readString(store.file());
+        assertFalse(json.contains("\"findHistory\""), json);
+        assertFalse(json.contains("\"filterHistory\""), json);
+        Settings t = store.load();
+        assertEquals(s.findQueryHistory, t.findQueryHistory);
+        assertEquals(s.filterQueryHistory, t.filterQueryHistory);
+    }
+
+    @Test
+    void repairsTheQueryHistory() throws IOException {
+        SettingsStore store = new SettingsStore(dir.resolve("settings.json"));
+        Files.writeString(store.file(), """
+                {"filterQueryHistory": [
+                  {"text": "a"},
+                  {"text": "b", "mode": "FUZZY", "matchCase": true},
+                  {"text": "  ", "mode": "TEXT"},
+                  {"mode": "REGEX"},
+                  null,
+                  {"text": "a", "mode": "SIMPLE"},
+                  {"text": "a", "mode": "REGEX"}
+                ]}
+                """);
+        Settings s = store.load();
+        // a syntax unknown to this version becomes Simple; empty and repeated entries go
+        assertEquals(List.of(new QueryEntry("a", Query.Mode.SIMPLE, false, false),
+                new QueryEntry("b", Query.Mode.SIMPLE, true, false),
+                new QueryEntry("a", Query.Mode.REGEX, false, false)), s.filterQueryHistory);
+        assertEquals(List.of(), s.findQueryHistory);
+
+        Settings many = new Settings();
+        List<QueryEntry> list = many.findQueryHistory;
+        IntStream.range(0, Settings.MAX_QUERY_HISTORY + 20)
+                .forEach(i -> list.add(new QueryEntry("q" + i, Query.Mode.SIMPLE, false, false)));
+        many.normalize();
+        assertSame(list, many.findQueryHistory, "the find bar holds the list");
+        assertEquals(Settings.MAX_QUERY_HISTORY, list.size());
+        assertEquals("q0", list.getFirst().text());
+    }
+
+    @Test
+    void importsTheHistoryInFront() {
+        Settings into = new Settings().normalize();
+        QueryEntry mine = new QueryEntry("mine", Query.Mode.SIMPLE, false, false);
+        QueryEntry both = new QueryEntry("error", Query.Mode.REGEX, true, true);
+        into.filterQueryHistory.addAll(List.of(mine, both));
+        Settings from = new Settings().normalize();
+        QueryEntry theirs = new QueryEntry("theirs", Query.Mode.TEXT, false, false);
+        QueryEntry other = new QueryEntry("error", Query.Mode.SIMPLE, false, false);
+        from.filterQueryHistory.addAll(List.of(theirs, both, other));
+        from.findQueryHistory.add(theirs);
+
+        SettingsStore.merge(from, into, false, false, false, false);
+        assertEquals(List.of(mine, both), into.filterQueryHistory);
+
+        List<QueryEntry> held = into.filterQueryHistory;
+        SettingsStore.merge(from, into, false, false, false, true);
+        // same text with other options is another query
+        assertEquals(List.of(theirs, both, other, mine), into.filterQueryHistory);
+        assertEquals(List.of(theirs), into.findQueryHistory);
+        assertSame(held, into.filterQueryHistory, "the filter pane holds the list");
     }
 
     private static List<String> defaultPatterns(Settings s) {

@@ -2,6 +2,7 @@ package de.pkmd.tailor.settings;
 
 import de.pkmd.tailor.Messages;
 import de.pkmd.tailor.highlight.HighlightProfile;
+import de.pkmd.tailor.highlight.Query;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,6 +12,8 @@ import java.util.Optional;
 public final class Settings {
 
     public static final int MAX_RECENT = 15;
+    /** Most queries kept in the find history and in the filter history. */
+    public static final int MAX_QUERY_HISTORY = 100;
     /** Upper limit of {@link #maxLineKiB}: 1 GiB. */
     public static final int MAX_LINE_KIB = 1024 * 1024;
     public static final int MAX_DARK_BACKGROUND_LIGHTNESS = 50;
@@ -68,8 +71,17 @@ public final class Settings {
     public int defaultRulesVersion;
     public List<FileSet> fileSets = new ArrayList<>();
     public List<String> recentFiles = new ArrayList<>();
-    public List<String> findHistory = new ArrayList<>();
-    public List<String> filterHistory = new ArrayList<>();
+    /** Find queries used, most recent first. */
+    public List<QueryEntry> findQueryHistory = new ArrayList<>();
+    /** Filter queries used, most recent first. */
+    public List<QueryEntry> filterQueryHistory = new ArrayList<>();
+    /**
+     * The find history of Tailor before 0.3, texts only. Read from old settings files and
+     * moved into {@link #findQueryHistory} by {@link #normalize()}; never written.
+     */
+    public List<String> findHistory;
+    /** The filter history of Tailor before 0.3, see {@link #findHistory}. */
+    public List<String> filterHistory;
     public FilterState filter = new FilterState();
     public FindState find = new FindState();
 
@@ -103,18 +115,16 @@ public final class Settings {
         if (session == null) {
             session = new ArrayList<>();
         }
-        if (findHistory == null) {
-            findHistory = new ArrayList<>();
-        }
-        if (filterHistory == null) {
-            filterHistory = new ArrayList<>();
-        }
         if (filter == null) {
             filter = new FilterState();
         }
         if (find == null) {
             find = new FindState();
         }
+        findQueryHistory = queryHistory(findQueryHistory, findHistory, find.mode, find.matchCase);
+        filterQueryHistory = queryHistory(filterQueryHistory, filterHistory, filter.mode, filter.matchCase);
+        findHistory = null;
+        filterHistory = null;
         if (!List.of("Top", "Bottom", "Left", "Right").contains(tabPlacement)) {
             tabPlacement = "Top";
         }
@@ -167,9 +177,12 @@ public final class Settings {
         addToHistory(recentFiles, path, MAX_RECENT);
     }
 
-    /** Moves {@code value} to the front of a most-recently-used list. */
-    public static void addToHistory(List<String> list, String value, int max) {
-        if (value == null || value.isBlank()) {
+    /**
+     * Moves {@code value} to the front of a most-recently-used list of at most {@code max}
+     * entries; null and blank texts are left out.
+     */
+    public static <T> void addToHistory(List<T> list, T value, int max) {
+        if (value == null || value instanceof String s && s.isBlank()) {
             return;
         }
         list.remove(value);
@@ -177,6 +190,31 @@ public final class Settings {
         while (list.size() > max) {
             list.removeLast();
         }
+    }
+
+    /**
+     * A query history repaired after loading: without empty or repeated entries, at most
+     * {@link #MAX_QUERY_HISTORY} long. Entries of the history of Tailor before 0.3 ({@code old},
+     * texts only) are added at its end with the syntax and match case selected last: the old
+     * version used them with what was selected when one was picked.
+     */
+    private static List<QueryEntry> queryHistory(List<QueryEntry> history, List<String> old, String mode,
+                                                 boolean matchCase) {
+        List<QueryEntry> l = history == null ? new ArrayList<>() : history;
+        List<QueryEntry> kept = new ArrayList<>(l.stream().filter(e -> e != null && !e.text().isBlank())
+                .distinct().toList());
+        if (old != null) {
+            for (String text : old) {
+                QueryEntry e = new QueryEntry(text, Query.Mode.parse(mode), matchCase, false);
+                if (text != null && !text.isBlank() && !kept.contains(e)) {
+                    kept.add(e);
+                }
+            }
+        }
+        // the same list stays: the find bar and the filter pane hold it
+        l.clear();
+        l.addAll(kept.subList(0, Math.min(kept.size(), MAX_QUERY_HISTORY)));
+        return l;
     }
 
     private static int clamp(int v, int min, int max) {

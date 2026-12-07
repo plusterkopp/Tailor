@@ -39,7 +39,7 @@ final class FilterPane extends JPanel {
     FilterPane(MainFrame owner) {
         super(new BorderLayout());
         this.owner = owner;
-        query = new QueryBar(owner.settings().filterHistory, tr("filter.placeholder"));
+        query = new QueryBar(owner.settings().filterQueryHistory, tr("filter.placeholder"), invert);
         noTab.setForeground(UIManager.getColor("Label.disabledForeground"));
 
         JPanel bar = new JPanel();
@@ -64,18 +64,18 @@ final class FilterPane extends JPanel {
         setCenter(noTab);
 
         query.onChange(this::apply);
-        invert.addActionListener(e -> apply());
         query.bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "remember", () -> {
             query.remember();
             if (shown != null) {
                 shown.results().view().requestFocusInWindow();
             }
         });
-        query.bind(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), "toList", () -> {
+        query.bindWhenListClosed(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), "toList", () -> {
             if (shown != null) {
                 shown.results().view().requestFocusInWindow();
             }
         });
+        query.rememberWhenLeaving(bar);
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "hide");
         getActionMap().put("hide", new AbstractAction() {
             @Override
@@ -114,6 +114,11 @@ final class FilterPane extends JPanel {
         query.focus();
     }
 
+    /** Puts the query into the history: it has been used, and the pane closes or Tailor exits. */
+    void rememberQuery() {
+        query.remember();
+    }
+
     boolean hasFocus(Component c) {
         return c != null && isAncestorOf(c);
     }
@@ -145,6 +150,7 @@ final class FilterPane extends JPanel {
         invert.setSelected(s.invert);
         query.setText(s.text);
         query.query(); // compile now rather than after the debounce delay
+        query.remember(); // used in the last session; versions before 0.3 kept it only on Enter
     }
 
     void store(FilterState s) {

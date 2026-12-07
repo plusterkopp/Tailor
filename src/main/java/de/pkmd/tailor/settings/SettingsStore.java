@@ -105,11 +105,12 @@ public final class SettingsStore {
             into.restoreSession = from.restoreSession;
         }
         if (history) {
-            for (String h : from.findHistory.reversed()) {
-                Settings.addToHistory(into.findHistory, h, 30);
+            // imported queries go in front, in their order; the same query is not kept twice
+            for (QueryEntry h : from.findQueryHistory.reversed()) {
+                Settings.addToHistory(into.findQueryHistory, h, Settings.MAX_QUERY_HISTORY);
             }
-            for (String h : from.filterHistory.reversed()) {
-                Settings.addToHistory(into.filterHistory, h, 30);
+            for (QueryEntry h : from.filterQueryHistory.reversed()) {
+                Settings.addToHistory(into.filterQueryHistory, h, Settings.MAX_QUERY_HISTORY);
             }
         }
         into.normalize();

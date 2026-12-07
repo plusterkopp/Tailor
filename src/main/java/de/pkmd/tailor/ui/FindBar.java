@@ -29,7 +29,7 @@ final class FindBar extends JPanel {
     private final JCheckBox highlightAll = new JCheckBox(tr("find.highlightAll"), true);
 
     FindBar(MainFrame owner) {
-        query = new QueryBar(owner.settings().findHistory, tr("find.placeholder"));
+        query = new QueryBar(owner.settings().findQueryHistory, tr("find.placeholder"), null);
         setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
         setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, UIManager.getColor("Separator.foreground")),
@@ -61,6 +61,7 @@ final class FindBar extends JPanel {
         query.bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "findNext", () -> owner.findNext(true));
         query.bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.SHIFT_DOWN_MASK), "findPrev",
                 () -> owner.findNext(false));
+        query.rememberWhenLeaving(this);
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "close");
         getActionMap().put("close", new AbstractAction() {
             @Override
@@ -100,6 +101,7 @@ final class FindBar extends JPanel {
         query.matchCase.setSelected(s.matchCase);
         highlightAll.setSelected(s.highlightAll);
         query.setText(s.text);
+        query.remember(); // used in the last session; versions before 0.3 kept it only on Enter
     }
 
     void store(FindState s) {

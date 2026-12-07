@@ -373,6 +373,13 @@ public final class MainFrame extends JFrame {
     }
 
     private void exit() {
+        // queries in use go into their history
+        if (filterVisible) {
+            filterPane.rememberQuery();
+        }
+        if (findBar.isVisible()) {
+            findBar.queryBar().remember();
+        }
         captureSession();
         saveSettings();
         for (LogTab t : allTabs()) {
@@ -616,6 +623,7 @@ public final class MainFrame extends JFrame {
     }
 
     void closeFind() {
+        findBar.queryBar().remember();
         findBar.setVisible(false);
         mainArea.revalidate();
         findPatternChanged();
@@ -659,6 +667,7 @@ public final class MainFrame extends JFrame {
             });
         } else {
             settings.filter.divider = split.getDividerLocation();
+            filterPane.rememberQuery();
             filterPane.show(null);
             c.remove(split);
             split.setTopComponent(null);

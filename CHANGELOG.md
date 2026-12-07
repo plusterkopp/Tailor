@@ -5,6 +5,8 @@ candidates, so a line break in it is a line break there too.
 
 ## 0.3.0 – not released yet
 
+- **Query history:** find and filter remember every query you use, not only those confirmed with Enter: also when you open the list, move on to the results or the log, close the bar, or quit Tailor. Each query keeps its syntax (Text, Simple, Regex) and options (match case, for the filter invert), which the list shows next to it, and picking it restores the query exactly; the same text with other options is a query of its own. The list is as wide as its queries need and keeps 100 of them instead of 30. In the filter pane, ↓ moves in the list while it is open, and opening it no longer scans the file again. The history of earlier versions is kept, with the syntax and match case selected last.
+- **Switching the theme** in the settings no longer stops the find and filter fields: until now, they reacted to typing again only after a restart.
 - **Copying log lines:** a right click into a log view, the filter pane included, opens a menu to copy the selection or the clicked line, or the selected lines whole (also Ctrl+Shift+C), and to find the selection, make a rule from it or set or remove a bookmark. Shift with ↑/↓, Page Up/Down or Home/End selects whole lines, Shift+click selects from the current line on. As before, Ctrl+C copies the selection, or the current line if nothing is selected.
 
 ## 0.2.1 – 2026-12-01

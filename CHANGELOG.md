@@ -3,6 +3,10 @@
 Each section becomes the notes of the GitHub release of its version and of its release
 candidates, so a line break in it is a line break there too.
 
+## 0.3.0 – not released yet
+
+- **Copying log lines:** a right click into a log view, the filter pane included, opens a menu to copy the selection or the clicked line, or the selected lines whole (also Ctrl+Shift+C), and to find the selection, make a rule from it or set or remove a bookmark. Shift with ↑/↓, Page Up/Down or Home/End selects whole lines, Shift+click selects from the current line on. As before, Ctrl+C copies the selection, or the current line if nothing is selected.
+
 ## 0.2.1 – 2026-12-01
 
 Tailor 0.2.1 fixes the list of narrow fonts for tab titles and makes the explanations in the dialogs easy to read. To update, replace the jar; your settings are kept.

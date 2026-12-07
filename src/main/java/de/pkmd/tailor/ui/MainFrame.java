@@ -75,6 +75,12 @@ import static de.pkmd.tailor.Messages.tr;
 public final class MainFrame extends JFrame {
 
     private static final int MENU = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+    // shortcuts of the menu bar that the context menu of the log views shows too
+    private static final KeyStroke COPY = KeyStroke.getKeyStroke(KeyEvent.VK_C, MENU);
+    private static final KeyStroke COPY_LINES = KeyStroke.getKeyStroke(KeyEvent.VK_C, MENU | InputEvent.SHIFT_DOWN_MASK);
+    private static final KeyStroke SELECT_ALL = KeyStroke.getKeyStroke(KeyEvent.VK_A, MENU);
+    private static final KeyStroke FIND = KeyStroke.getKeyStroke(KeyEvent.VK_F, MENU);
+    private static final KeyStroke TOGGLE_BOOKMARK = KeyStroke.getKeyStroke(KeyEvent.VK_F2, MENU);
     private static final List<String> COMMON_CHARSETS = List.of("UTF-8", "ISO-8859-1", "ISO-8859-15",
             "windows-1252", "UTF-16LE", "UTF-16BE", "US-ASCII");
 
@@ -777,20 +783,16 @@ public final class MainFrame extends JFrame {
 
         JMenu edit = new JMenu(tr("menu.edit"));
         edit.setMnemonic('E');
-        edit.add(item(tr("action.copy"), KeyStroke.getKeyStroke(KeyEvent.VK_C, MENU), this::copySelection));
-        edit.add(item(tr("menu.selectAll"), KeyStroke.getKeyStroke(KeyEvent.VK_A, MENU), () -> {
+        edit.add(item(tr("action.copy"), COPY, () -> copy(focusedView(), false)));
+        edit.add(item(tr("menu.copyLines"), COPY_LINES, () -> copy(focusedView(), true)));
+        edit.add(item(tr("menu.selectAll"), SELECT_ALL, () -> {
             LogView v = focusedView();
             if (v != null) {
                 v.selectAll();
             }
         }));
         edit.addSeparator();
-        edit.add(item(tr("action.find"), KeyStroke.getKeyStroke(KeyEvent.VK_F, MENU), () -> {
-            LogView v = focusedView();
-            LogView.Pos s = v == null ? null : v.selectionStart();
-            boolean oneLine = s != null && s.line() == v.selectionEnd().line();
-            showFind(oneLine ? v.selectedText() : null);
-        }));
+        edit.add(item(tr("action.find"), FIND, () -> find(focusedView())));
         edit.add(item(tr("menu.findNext"), KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0), () -> findNext(true)));
         edit.add(item(tr("menu.findPrevious"), KeyStroke.getKeyStroke(KeyEvent.VK_F3, InputEvent.SHIFT_DOWN_MASK),
                 () -> findNext(false)));
@@ -851,8 +853,7 @@ public final class MainFrame extends JFrame {
         nav.add(item(tr("menu.previousHighlighted"), KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK),
                 () -> withTab(t -> t.nextHighlighted(false))));
         nav.addSeparator();
-        nav.add(item(tr("menu.toggleBookmark"), KeyStroke.getKeyStroke(KeyEvent.VK_F2, MENU),
-                () -> withTab(t -> t.view().toggleBookmark())));
+        nav.add(item(tr("menu.toggleBookmark"), TOGGLE_BOOKMARK, () -> withTab(t -> t.view().toggleBookmark())));
         nav.add(item(tr("menu.nextBookmark"), KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0),
                 () -> withTab(t -> t.view().nextBookmark(true))));
         nav.add(item(tr("menu.previousBookmark"), KeyStroke.getKeyStroke(KeyEvent.VK_F2, InputEvent.SHIFT_DOWN_MASK),
@@ -872,7 +873,7 @@ public final class MainFrame extends JFrame {
             hl.removeAll();
             hl.add(item(tr("menu.editRules"), KeyStroke.getKeyStroke(KeyEvent.VK_H,
                     MENU | InputEvent.SHIFT_DOWN_MASK), () -> editHighlights(null)));
-            hl.add(item(tr("menu.ruleFromSelection"), this::ruleFromSelection));
+            hl.add(item(tr("menu.ruleFromSelection"), () -> ruleFromSelection(focusedView())));
             hl.addSeparator();
             JMenuItem label = new JMenuItem(tr("menu.profileForTab"));
             label.setEnabled(false);
@@ -1040,19 +1041,58 @@ public final class MainFrame extends JFrame {
         return t == null ? null : t.view();
     }
 
-    private void copySelection() {
-        LogView v = focusedView();
+    /**
+     * The menu for a right click into a log view, for its selection or else its current line:
+     * copying, finding, a rule for it and, in a tab's own view, a bookmark on it.
+     */
+    JPopupMenu contextMenu(LogView v) {
+        if (v.lineCount() == 0) {
+            return null;
+        }
+        boolean selection = v.hasSelection();
+        boolean line = selection || v.caretLine() >= 0 && v.caretLine() < v.lineCount();
+        JPopupMenu m = new JPopupMenu();
+        JMenuItem copy = item(tr(selection ? "action.copy" : "menu.copyLine"), COPY, () -> copy(v, false));
+        copy.setEnabled(line);
+        m.add(copy);
+        if (selection) {
+            m.add(item(tr("menu.copyLines"), COPY_LINES, () -> copy(v, true)));
+        }
+        m.add(item(tr("menu.selectAll"), SELECT_ALL, v::selectAll));
+        m.addSeparator();
+        m.add(item(tr("action.find"), FIND, () -> find(v)));
+        m.add(item(tr("menu.ruleFromSelection"), () -> ruleFromSelection(v)));
+        if (v.isBookmarksEnabled()) {
+            m.addSeparator();
+            m.add(item(tr("menu.toggleBookmark"), TOGGLE_BOOKMARK, v::toggleBookmark));
+        }
+        return m;
+    }
+
+    /** Copies the selection of {@code v} or its whole lines, without a selection the current line. */
+    private void copy(LogView v, boolean wholeLines) {
         if (v == null) {
             return;
         }
         try {
-            String text = v.selectedText();
+            String text = wholeLines ? v.selectedLines() : v.selectedText();
             if (text != null) {
                 copyToClipboard(text);
             }
         } catch (IllegalStateException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), tr("action.copy"), JOptionPane.WARNING_MESSAGE);
         }
+    }
+
+    /** Opens the find bar, with the selection of {@code v} to find if it is on one line. */
+    private void find(LogView v) {
+        showFind(oneLineSelection(v));
+    }
+
+    /** The selected text of {@code v} if it is on one line, else null. */
+    private static String oneLineSelection(LogView v) {
+        LogView.Pos s = v == null ? null : v.selectionStart();
+        return s != null && s.line() == v.selectionEnd().line() ? v.selectedText() : null;
     }
 
     private static void copyToClipboard(String s) {
@@ -1078,9 +1118,9 @@ public final class MainFrame extends JFrame {
         }
     }
 
-    private void ruleFromSelection() {
-        LogTab t = current();
-        String sel = t != null && t.view().hasSelection() ? t.view().selectedText() : null;
+    /** Opens the rule editor with a new rule for the selection of {@code v} if it is on one line. */
+    private void ruleFromSelection(LogView v) {
+        String sel = oneLineSelection(v);
         HighlightRule r = new HighlightRule();
         if (sel != null && sel.indexOf('\n') < 0 && sel.indexOf('\r') < 0) {
             r.setPattern(sel);

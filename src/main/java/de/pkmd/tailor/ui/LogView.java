@@ -7,6 +7,7 @@ import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
 import javax.swing.InputMap;
 import javax.swing.JComponent;
+import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -17,6 +18,7 @@ import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.Toolkit;
@@ -42,6 +44,7 @@ import java.util.NavigableSet;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
 
@@ -125,6 +128,7 @@ public final class LogView extends JComponent {
     private final List<Row> rows = new ArrayList<>();
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private IntConsumer zoomHandler;
+    private Function<LogView, JPopupMenu> contextMenu;
     private double wheelRemainder;
     private int clickCount;
     private int dragY;
@@ -167,6 +171,14 @@ public final class LogView extends JComponent {
     /** Receives +1/-1 for Ctrl+wheel zoom. */
     public void setZoomHandler(IntConsumer h) {
         zoomHandler = h;
+    }
+
+    /**
+     * Builds the menu shown on a right click and on the context menu key (also Shift+F10), or null
+     * for none. A right click outside the selection makes the clicked line the current line first.
+     */
+    public void setContextMenu(Function<LogView, JPopupMenu> menu) {
+        contextMenu = menu;
     }
 
     public ViewConfig config() {
@@ -330,6 +342,10 @@ public final class LogView extends JComponent {
     /** Filtered views have no bookmarks of their own; clicks on the gutter then do nothing. */
     public void setBookmarksEnabled(boolean on) {
         bookmarksEnabled = on;
+    }
+
+    public boolean isBookmarksEnabled() {
+        return bookmarksEnabled;
     }
 
     // ------------------------------------------------------------------ navigation
@@ -635,11 +651,36 @@ public final class LogView extends JComponent {
         if (!hasSelection()) {
             return caret >= 0 && caret < source.lineCount() ? source.line(caret) : null;
         }
+        return text(selStart(), selEnd());
+    }
+
+    /**
+     * The whole lines the selection is on, or the caret line if nothing is selected; null if there
+     * is nothing. A selection that ends at the start of a line leaves that line out: nothing of it
+     * is selected. Throws {@link IllegalStateException} if the selection is too large.
+     */
+    public String selectedLines() {
+        if (!hasSelection()) {
+            return selectedText();
+        }
         Pos s = selStart();
         Pos e = selEnd();
-        if (e.line() - s.line() > MAX_COPY_LINES) {
-            throw new IllegalStateException(tr("copy.tooLarge", Format.count(e.line() - s.line()),
-                    Format.count(MAX_COPY_LINES)));
+        long last = e.col() == 0 && e.line() > s.line() ? e.line() - 1 : e.line();
+        return text(new Pos(s.line(), 0), new Pos(last, Integer.MAX_VALUE));
+    }
+
+    /** The text from {@code s} to {@code e}, with the line separator of the system between lines. */
+    private String text(Pos s, Pos e) {
+        long n = source.lineCount();
+        if (s.line() >= n) {
+            return null;
+        }
+        if (e.line() >= n) {
+            e = new Pos(n - 1, Integer.MAX_VALUE);
+        }
+        long lines = e.line() - s.line() + 1;
+        if (lines > MAX_COPY_LINES) {
+            throw new IllegalStateException(tr("copy.tooLarge", Format.count(lines), Format.count(MAX_COPY_LINES)));
         }
         StringBuilder sb = new StringBuilder();
         String nl = System.lineSeparator();
@@ -653,6 +694,25 @@ public final class LogView extends JComponent {
             }
         }
         return sb.toString();
+    }
+
+    /**
+     * Moves the current line with {@code move} and selects the whole lines from where the selection
+     * starts, or else from the current line, to the new current line: Shift with the keys that move it.
+     */
+    private void selectLinesTo(Runnable move) {
+        long n = source.lineCount();
+        if (n == 0) {
+            return;
+        }
+        long from = Math.min(n - 1, hasSelection() ? anchor.line() : caret >= 0 && caret < n ? caret : topLine);
+        move.run();
+        long to = caret >= 0 && caret < n ? caret : from;
+        caret = to;
+        anchor = from <= to ? new Pos(from, 0) : new Pos(from, source.line(from).length());
+        lead = from <= to ? new Pos(to, source.line(to).length()) : new Pos(to, 0);
+        repaint();
+        fireChanged();
     }
 
     private Pos selStart() {
@@ -1066,6 +1126,18 @@ public final class LogView extends JComponent {
         return hit;
     }
 
+    /** Where the text of {@code line} is painted, or null if it is not in sight. */
+    Rectangle lineBounds(long line) {
+        Rectangle b = null;
+        for (Row r : rows) {
+            if (r.line() == line) {
+                Rectangle row = new Rectangle(textX(), r.y(), Math.max(0, getWidth() - textX()), fonts().rowHeight);
+                b = b == null ? row : b.union(row);
+            }
+        }
+        return b;
+    }
+
     private Pos posAt(int x, int y) {
         Row r = rowAt(y);
         if (r == null) {
@@ -1101,6 +1173,20 @@ public final class LogView extends JComponent {
                 () -> setXOffset(0));
         bind(im, am, "lineEnd", KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.CTRL_DOWN_MASK),
                 this::scrollToLineEnd);
+        bind(im, am, "selectUp", KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.SHIFT_DOWN_MASK),
+                () -> selectLinesTo(() -> moveCaret(-1)));
+        bind(im, am, "selectDown", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.SHIFT_DOWN_MASK),
+                () -> selectLinesTo(() -> moveCaret(1)));
+        bind(im, am, "selectPageUp", KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, InputEvent.SHIFT_DOWN_MASK),
+                () -> selectLinesTo(this::pageUp));
+        bind(im, am, "selectPageDown", KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, InputEvent.SHIFT_DOWN_MASK),
+                () -> selectLinesTo(this::pageDown));
+        bind(im, am, "selectToStart", KeyStroke.getKeyStroke(KeyEvent.VK_HOME, InputEvent.SHIFT_DOWN_MASK),
+                () -> selectLinesTo(this::goToStart));
+        bind(im, am, "selectToEnd", KeyStroke.getKeyStroke(KeyEvent.VK_END, InputEvent.SHIFT_DOWN_MASK),
+                () -> selectLinesTo(this::goToEnd));
+        bind(im, am, "contextMenu", KeyStroke.getKeyStroke(KeyEvent.VK_CONTEXT_MENU, 0), this::showContextMenu);
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F10, InputEvent.SHIFT_DOWN_MASK), "contextMenu");
         bind(im, am, "escape", KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), () -> {
             anchor = lead = null;
             repaint();
@@ -1115,6 +1201,31 @@ public final class LogView extends JComponent {
                 r.run();
             }
         });
+    }
+
+    /** The context menu key: the menu below the current line if it is in sight, else at the top left. */
+    private void showContextMenu() {
+        Rectangle r = caret >= 0 ? lineBounds(caret) : null;
+        showContextMenu(r != null ? r.x : textX(), r != null ? Math.min(r.y + r.height, getHeight()) : 0);
+    }
+
+    /** A right click: outside the selection, the clicked line becomes the current line first. */
+    private void showContextMenu(MouseEvent e) {
+        Pos p = posAt(e.getX(), e.getY());
+        if (p != null && !(hasSelection() && selStart().compareTo(p) <= 0 && p.compareTo(selEnd()) <= 0)) {
+            anchor = lead = p;
+            caret = p.line();
+            repaint();
+            fireChanged();
+        }
+        showContextMenu(e.getX(), e.getY());
+    }
+
+    private void showContextMenu(int x, int y) {
+        JPopupMenu m = contextMenu == null ? null : contextMenu.apply(this);
+        if (m != null && isShowing()) {
+            m.show(this, x, y);
+        }
     }
 
     private void autoscrollStep() {
@@ -1138,6 +1249,10 @@ public final class LogView extends JComponent {
         @Override
         public void mousePressed(MouseEvent e) {
             requestFocusInWindow();
+            if (e.isPopupTrigger()) {
+                showContextMenu(e);
+                return;
+            }
             if (!SwingUtilities.isLeftMouseButton(e)) {
                 return;
             }
@@ -1157,6 +1272,10 @@ public final class LogView extends JComponent {
                 anchor = new Pos(p.line(), 0);
                 lead = new Pos(p.line(), r.layout().text.length());
             } else if (e.isShiftDown() && anchor != null) {
+                lead = p;
+            } else if (e.isShiftDown() && caret >= 0 && caret < source.lineCount()) {
+                // after moving with the keys: from the current line, taking it whole
+                anchor = p.line() >= caret ? new Pos(caret, 0) : new Pos(caret, source.line(caret).length());
                 lead = p;
             } else {
                 anchor = lead = p;
@@ -1191,6 +1310,9 @@ public final class LogView extends JComponent {
         public void mouseReleased(MouseEvent e) {
             autoscroll.stop();
             fireChanged();
+            if (e.isPopupTrigger()) {
+                showContextMenu(e);
+            }
         }
 
         @Override

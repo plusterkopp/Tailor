@@ -42,6 +42,10 @@ Java 21, Swing + FlatLaf, no native code.
 - **Find** with next/previous, wrap-around and highlight-all. Like the filter, the find query belongs
   to the window and stays as it is when switching tabs; highlight-all marks matches in every tab.
   **Jump to next line colored by a line rule** (Alt+↓/↑); bookmarks; go to line.
+- **Copying**: Ctrl+C copies the selection, or the current line if nothing is selected; Ctrl+Shift+C
+  copies the selected lines whole. Shift with ↑ / ↓, PgUp / PgDn or Home / End selects whole lines.
+  The right-click menu (also Shift+F10) has both, and find, a new rule from the selection and the
+  bookmark; in the filter pane it copies matching lines.
 - Query syntax for find and filter, selectable per query:
   - **Text**: the literal text
   - **Simple** (for humans): `timeout order` both words, any order · `error | warn` either ·
@@ -112,6 +116,10 @@ Once released, a tag stays where it is; fixes go into the next version.
 | ← / →, Shift+wheel, Ctrl+← / Ctrl+→ | scroll horizontally, to the start / end of the line (no wrap) |
 | Ctrl+F, F3 / Shift+F3 | find, next / previous |
 | Ctrl+Shift+F | filter pane |
+| drag, double / triple click, Shift+click | select text, word, line; extend the selection |
+| Shift+↑ / ↓, Shift+PgUp / PgDn, Shift+Home / End | select whole lines |
+| Ctrl+C, Ctrl+Shift+C | copy the selection (or the current line), the selected lines whole |
+| right click, Shift+F10 | menu: copy, find, new rule from the selection, bookmark |
 | Alt+↓ / Alt+↑ | next / previous line colored by a line rule |
 | Ctrl+G | go to line |
 | Ctrl+F2, F2 / Shift+F2, click on gutter | toggle bookmark, next / previous |

@@ -59,8 +59,10 @@ public final class LogTab extends JPanel {
         view.setPlaceholder(tr("tab.opening", file.path()));
         view.setZoomHandler(owner::zoom);
         view.addChangeListener(() -> owner.tabStatusChanged(this));
+        view.setContextMenu(owner::contextMenu);
 
         results = new FilterResults(this, file, cfg, highlighter);
+        results.view().setContextMenu(owner::contextMenu);
         add(new LogViewPane(view), BorderLayout.CENTER);
 
         if (state != null) {

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
@@ -201,5 +202,114 @@ class LogViewTest {
         v.setSource(LineSource.of(LINES.subList(0, 4)), false);
         assertEquals(LINES.get(3), v.selectedText());
         assertEquals(LINES.get(3), v.selectedLines());
+    }
+
+    /** {@code lines} as if merged from two files: even lines from the first, odd ones from the second. */
+    private static LineSource merged(List<String> lines) {
+        return new LineSource() {
+            @Override
+            public long lineCount() {
+                return lines.size();
+            }
+
+            @Override
+            public String line(long n) {
+                return lines.get((int) n);
+            }
+
+            @Override
+            public int origin(long n) {
+                return (int) (n % 2);
+            }
+
+            @Override
+            public long originLine(long n) {
+                return n / 2;
+            }
+
+            @Override
+            public int[] timeStamp(long n, String text) {
+                return text.startsWith("2026") ? new int[]{0, 19} : null;
+            }
+        };
+    }
+
+    private static BufferedImage paint(LogView v) {
+        BufferedImage img = new BufferedImage(v.getWidth(), v.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            v.paint(g);
+        } finally {
+            g.dispose();
+        }
+        return img;
+    }
+
+    /** Pixels of {@code color} in the middle row of {@code line}, from {@code x0} to {@code x1}. */
+    private static int count(BufferedImage img, LogView v, long line, int x0, int x1, Color color) {
+        Rectangle r = v.lineBounds(line);
+        int y = r.y + r.height / 2;
+        int n = 0;
+        for (int x = Math.max(0, x0); x < Math.min(img.getWidth(), x1); x++) {
+            if ((img.getRGB(x, y) & 0xFFFFFF) == (color.getRGB() & 0xFFFFFF)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    @Test
+    void mergedLinesShowTheFileTheyComeFrom() {
+        ViewConfig cfg = ViewConfig.from(new Settings());
+        LogView v = new LogView(cfg);
+        v.setSize(900, 400);
+        v.setSource(merged(LINES), true);
+        BufferedImage img = paint(v);
+        Color bg = cfg.background();
+        for (int line = 0; line < LINES.size(); line++) {
+            int origin = line % 2;
+            int textX = v.lineBounds(line).x;
+            Color stripe = OriginColors.stripe(origin, bg);
+            Color other = OriginColors.stripe(1 - origin, bg);
+            assertTrue(count(img, v, line, 0, textX, stripe) >= 3, "stripe of line " + line);
+            assertEquals(0, count(img, v, line, 0, img.getWidth(), other), "other stripe in line " + line);
+            int tint = count(img, v, line, textX, img.getWidth(), OriginColors.tint(origin, bg));
+            if (LINES.get(line).startsWith("2026")) {
+                assertTrue(tint > 20, "time stamp of line " + line + " tinted");
+            } else {
+                assertEquals(0, tint, "line " + line + " has no time stamp");
+            }
+        }
+
+        LogView plain = view();
+        BufferedImage p = paint(plain);
+        for (int i = 0; i < 2; i++) {
+            assertEquals(0, count(p, plain, 0, 0, p.getWidth(), OriginColors.stripe(i, bg)), "no stripes in files");
+            assertEquals(0, count(p, plain, 0, 0, p.getWidth(), OriginColors.tint(i, bg)), "no tints in files");
+        }
+    }
+
+    @Test
+    void linesSortedInLaterTakeTheCurrentLineBookmarksAndSelectionAlong() {
+        LogView v = view();
+        v.goToLine(3, false);
+        v.toggleBookmark(1);
+        v.toggleBookmark(4);
+        List<String> more = new ArrayList<>(LINES);
+        more.add(2, "2026-12-07 10:00:02 INFO  arrived late");
+        v.setSource(LineSource.of(more), 2, n -> n + 1);
+        assertEquals(4, v.caretLine());
+        assertEquals(LINES.get(3), v.source().line(v.caretLine()));
+        assertEquals(List.of(1L, 5L), new ArrayList<>(v.bookmarks()));
+
+        // a line that is gone takes the current line to where the change starts
+        v.setSource(LineSource.of(more), 2, n -> n == 4 ? -1 : n);
+        assertEquals(2, v.caretLine());
+
+        paint(v);
+        drag(v, 3, 0, 4, 40);
+        v.setSource(LineSource.of(more), 3, n -> n + 1 < more.size() ? n + 1 : -1);
+        assertEquals(4, v.selectionStart().line());
+        assertEquals(5, v.selectionEnd().line());
     }
 }

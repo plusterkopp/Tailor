@@ -46,6 +46,7 @@ import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.LongUnaryOperator;
 import java.util.regex.Pattern;
 
 import static de.pkmd.tailor.Messages.tr;
@@ -84,6 +85,8 @@ public final class LogView extends JComponent {
     private static final int GUTTER_PAD = 8;
     private static final int MARKER_WIDTH = 6;
     private static final int TEXT_PAD = 6;
+    /** Width of the stripe at the gutter's edge that shows which file a line of a merged log comes from. */
+    private static final int ORIGIN_STRIPE = 3;
     private static final int LAYOUT_CACHE = 4000;
     /** Characters of line text the layout cache may keep alive (more if long lines need it). */
     private static final long LAYOUT_CHAR_BUDGET = 64L << 20;
@@ -238,6 +241,49 @@ public final class LogView extends JComponent {
             caret = src.lineCount() - 1;
         }
         setTop(follow ? endTop() : clamp(new Top(topLine, topRow)), false);
+    }
+
+    /**
+     * Replaces the displayed lines with a state of the same log in which the lines from
+     * {@code changedFrom} on may have moved, as when lines arriving late are sorted into a merged
+     * log: the current line, the selection, the bookmarks and, unless following, the line at the
+     * top go where {@code remap} says they went (-1: gone).
+     */
+    public void setSource(LineSource src, long changedFrom, LongUnaryOperator remap) {
+        if (changedFrom < source.lineCount()) {
+            layouts.keySet().removeIf(l -> l >= changedFrom);
+            layoutChars = layouts.values().stream().mapToLong(l -> l.text.length()).sum();
+            LongUnaryOperator map = l -> {
+                if (l < changedFrom) {
+                    return l;
+                }
+                long m = remap.applyAsLong(l);
+                return m >= 0 ? m : Math.min(changedFrom, Math.max(0, src.lineCount() - 1));
+            };
+            if (caret >= 0) {
+                caret = map.applyAsLong(caret);
+            }
+            if (anchor != null && lead != null) {
+                anchor = new Pos(map.applyAsLong(anchor.line()), anchor.col());
+                lead = new Pos(map.applyAsLong(lead.line()), lead.col());
+            }
+            var moved = new ArrayList<>(bookmarks.tailSet(changedFrom, true));
+            bookmarks.removeAll(moved);
+            for (long b : moved) {
+                long m = remap.applyAsLong(b);
+                if (m >= 0) {
+                    bookmarks.add(m);
+                }
+            }
+            if (!follow && topLine >= changedFrom) {
+                long t = map.applyAsLong(topLine);
+                if (t != topLine) {
+                    topLine = t;
+                    topRow = 0;
+                }
+            }
+        }
+        setSource(src, false);
     }
 
     public LineSource source() {
@@ -1018,6 +1064,8 @@ public final class LogView extends JComponent {
             if (hl != null && !hl.isComplete()) {
                 shown.add(hl);
             }
+            int origin = source.origin(line);
+            int[] stamp = origin >= 0 ? source.timeStamp(line, l.text) : null;
             int rc = l.rowCount();
             for (int r = Math.min(row, rc - 1); r < rc && y < h; r++) {
                 boolean lastRow = r == rc - 1;
@@ -1030,12 +1078,22 @@ public final class LogView extends JComponent {
                     g.setColor(l.lineBackground);
                     g.fillRect(gutter, y, w - gutter, rowH);
                 }
+                double x = tx - xOffset;
+                List<LineLayout.Segment> segs = l.segments(r, gutter - x, w - x);
+                if (stamp != null) {
+                    g.setColor(OriginColors.tint(origin, cfg.background()));
+                    for (LineLayout.Segment sg : segs) {
+                        int la = sg.toLocal(stamp[0]);
+                        int lz = sg.toLocal(stamp[1]);
+                        if (sg.layout != null && la < lz) {
+                            fillRange(g, sg.layout, la, lz, (float) (x + sg.x), y, rh);
+                        }
+                    }
+                }
                 if (line == caret) {
                     g.setColor(cfg.currentLine());
                     g.fillRect(gutter, y, w - gutter, rowH);
                 }
-                double x = tx - xOffset;
-                List<LineLayout.Segment> segs = l.segments(r, gutter - x, w - x);
                 for (LineLayout.Segment sg : segs) {
                     for (LineLayout.Background b : sg.backgrounds) {
                         g.setColor(b.color());
@@ -1067,6 +1125,10 @@ public final class LogView extends JComponent {
                 // gutter
                 if (r == 0 || r == Math.min(row, rc - 1)) {
                     paintGutter(g, line, r == 0, y, gutter, fs);
+                }
+                if (origin >= 0) {
+                    g.setColor(OriginColors.stripe(origin, cfg.background()));
+                    g.fillRect(gutter - ORIGIN_STRIPE, y, ORIGIN_STRIPE, rowH + (lastRow ? gap() : 0));
                 }
                 y += rowH;
             }

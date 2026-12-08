@@ -9,6 +9,7 @@ import javax.swing.BorderFactory;
 import javax.swing.DefaultCellEditor;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
@@ -41,6 +42,7 @@ final class FileSetDialog extends JDialog {
     private final JList<FileSet> list = new JList<>(listModel);
     private final EntryModel entries = new EntryModel();
     private final JTable table = new JTable(entries);
+    private final JCheckBox merged = new JCheckBox(tr("fileSets.merged"));
 
     static void show(MainFrame owner, Settings settings) {
         new FileSetDialog(owner, settings).setVisible(true);
@@ -59,6 +61,13 @@ final class FileSetDialog extends JDialog {
                 table.getCellEditor().stopCellEditing();
             }
             entries.fireTableDataChanged();
+            updateMerged();
+        });
+        merged.setToolTipText(tr("fileSets.merged.tip"));
+        merged.addActionListener(e -> {
+            if (current() != null) {
+                current().setMerged(merged.isSelected());
+            }
         });
 
         JPanel left = new JPanel(new BorderLayout(0, 6));
@@ -107,6 +116,7 @@ final class FileSetDialog extends JDialog {
         JPanel south = new JPanel(new BorderLayout(0, 4));
         south.add(rb, BorderLayout.NORTH);
         south.add(hint, BorderLayout.CENTER);
+        south.add(merged, BorderLayout.SOUTH);
         right.add(south, BorderLayout.SOUTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
@@ -140,6 +150,7 @@ final class FileSetDialog extends JDialog {
         if (!sets.isEmpty()) {
             list.setSelectedIndex(0);
         }
+        updateMerged();
         setSize(Math.max(980, getContentPane().getPreferredSize().width + 40), 540);
         setLocationRelativeTo(owner);
     }
@@ -152,6 +163,11 @@ final class FileSetDialog extends JDialog {
 
     private FileSet current() {
         return list.getSelectedValue();
+    }
+
+    private void updateMerged() {
+        merged.setEnabled(current() != null);
+        merged.setSelected(current() != null && current().isMerged());
     }
 
     private boolean save() {

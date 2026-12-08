@@ -2,8 +2,7 @@ package de.pkmd.tailor.ui;
 
 import de.pkmd.tailor.highlight.Highlighter;
 import de.pkmd.tailor.highlight.Query;
-import de.pkmd.tailor.io.LineIndex;
-import de.pkmd.tailor.io.LogFile;
+import de.pkmd.tailor.io.Lines;
 
 import javax.swing.SwingUtilities;
 import java.io.IOException;
@@ -14,21 +13,23 @@ import static de.pkmd.tailor.Messages.tr;
 import static de.pkmd.tailor.Messages.trn;
 
 /**
- * The lines of one tab's file matching the window's filter query (or, inverted, the others), and
- * the view listing them. Keeps up with the file as it grows: only new lines are scanned. Moving
- * the current line in the list moves the tab's main view to the same line.
+ * The lines of one tab's log matching the window's filter query (or, inverted, the others), and
+ * the view listing them. Keeps up with the log as it grows: only new lines are scanned, and in a
+ * merged log the lines from where late lines were sorted in. Moving the current line in the list
+ * moves the tab's main view to the same line.
  */
 final class FilterResults {
 
     private static final long PUBLISH_MS = 200;
-    
 
-    /** Matching lines of one scan state; arrays are only appended to, so snapshots stay valid. */
-    private record Snapshot(long[] lines, int count, long partial) {
+    /**
+     * Matching lines of one scan state: {@code lines} are complete and only appended to, so
+     * snapshots stay valid; {@code tentative} are lines that may still change.
+     */
+    private record Snapshot(Lines source, long[] lines, int count, long[] tentative) {
     }
 
     private final LogTab tab;
-    private final LogFile file;
     private final LogView view;
     private final LogViewPane pane;
     private Runnable statusListener = () -> { };
@@ -42,7 +43,7 @@ final class FilterResults {
     private long[] lines = new long[1024];
     private int count;
     private long scanned;
-    private long scannedGeneration = -1;
+    private Lines scannedLines;
     private Query scannedQuery;
     private boolean scannedInvert;
     private boolean scanning;
@@ -51,9 +52,8 @@ final class FilterResults {
     private int scanId;
     private long lastCaret = -1;
 
-    FilterResults(LogTab tab, LogFile file, ViewConfig cfg, Highlighter highlighter) {
+    FilterResults(LogTab tab, ViewConfig cfg, Highlighter highlighter) {
         this.tab = tab;
-        this.file = file;
         view = new LogView(cfg);
         view.setHighlighter(highlighter);
         view.setBookmarksEnabled(false);
@@ -113,7 +113,10 @@ final class FilterResults {
         update();
     }
 
-    /** Scans what is new: the whole file after a query change or reset, else the appended lines. */
+    /**
+     * Scans what is new: the whole log after a query change or reset, else the lines added or, in a
+     * merged log, changed.
+     */
     void update() {
         if (query == null) {
             return;
@@ -123,40 +126,45 @@ final class FilterResults {
             return;
         }
         boolean fresh = query != scannedQuery || invert != scannedInvert;
-        LineIndex idx = file.index();
-        long gen = file.generation();
-        if (!fresh && gen == scannedGeneration && scanned >= idx.completeLines()
-                && idx.lineCount() == idx.completeLines()) {
+        Lines now = tab.lines();
+        if (!fresh && now == scannedLines && now.completeLines() == now.lineCount()) {
             return; // nothing new
         }
+        long keep = fresh || scannedLines == null ? 0 : now.sameAs(scannedLines);
         scanning = true;
         again = false;
         cancel.set(false);
         Query q = query;
         boolean inv = invert;
         int id = ++scanId;
-        if (fresh || gen != scannedGeneration) {
+        if (fresh || keep == 0 && scanned > 0) {
             view.setSearchPattern(!inv ? q.highlightPattern() : null);
             view.setSource(LineSource.EMPTY, true);
             view.setPlaceholder(tr("filter.scanning"));
         }
-        tab.owner().background().submit(() -> scan(id, q, inv, fresh, idx, gen));
+        tab.owner().background().submit(() -> scan(id, q, inv, now, keep));
     }
 
-    private void scan(int id, Query q, boolean inv, boolean fresh, LineIndex idx, long gen) {
-        if (fresh || gen != scannedGeneration) {
+    private void scan(int id, Query q, boolean inv, Lines now, long keep) {
+        if (keep == 0) {
             lines = new long[1024];
             count = 0;
             scanned = 0;
-            scannedGeneration = gen;
+        } else if (keep < scanned) {
+            int i = Arrays.binarySearch(lines, 0, count, keep);
+            lines = Arrays.copyOf(lines, lines.length); // shown snapshots keep the old matches
+            count = i >= 0 ? i : -i - 1;
+            scanned = keep;
         }
-        long complete = idx.completeLines();
-        long total = idx.lineCount();
-        long[] partial = {-1};
+        scannedLines = now;
+        long complete = now.completeLines();
+        long total = now.lineCount();
+        long[][] tentative = {new long[16]};
+        int[] tentativeCount = {0};
         long[] lastPublish = {System.currentTimeMillis()};
         String error = null;
         try {
-            file.forEachLine(idx, scanned, total, (line, text) -> {
+            now.forEachLine(scanned, total, (line, text) -> {
                 boolean m = q.matches(text) != inv;
                 if (line < complete) {
                     if (m) {
@@ -164,12 +172,15 @@ final class FilterResults {
                     }
                     scanned = line + 1;
                 } else if (m) {
-                    partial[0] = line;
+                    if (tentativeCount[0] == tentative[0].length) {
+                        tentative[0] = Arrays.copyOf(tentative[0], tentativeCount[0] * 2);
+                    }
+                    tentative[0][tentativeCount[0]++] = line;
                 }
-                long now = System.currentTimeMillis();
-                if (now - lastPublish[0] > PUBLISH_MS) {
-                    lastPublish[0] = now;
-                    publish(id, new Snapshot(lines, count, -1), line, total);
+                long t = System.currentTimeMillis();
+                if (t - lastPublish[0] > PUBLISH_MS) {
+                    lastPublish[0] = t;
+                    publish(id, new Snapshot(now, lines, count, new long[0]), line, total);
                 }
                 return !cancel.get();
             }, cancel::get);
@@ -177,7 +188,7 @@ final class FilterResults {
             error = e.getMessage();
         }
         boolean cancelled = cancel.get();
-        Snapshot snap = new Snapshot(lines, count, partial[0]);
+        Snapshot snap = new Snapshot(now, lines, count, Arrays.copyOf(tentative[0], tentativeCount[0]));
         String err = error;
         SwingUtilities.invokeLater(() -> {
             scanning = false;
@@ -214,30 +225,44 @@ final class FilterResults {
     }
 
     private void show(Snapshot snap, long at, long total, String error) {
-        LineIndex idx = file.index();
+        LineSource base = LineSource.of(snap.source());
         view.setSource(new LineSource() {
             @Override
             public long lineCount() {
-                return snap.count() + (snap.partial() >= 0 ? 1 : 0);
+                return snap.count() + snap.tentative().length;
             }
 
             @Override
             public String line(long n) {
-                return file.line(idx, lineNumber(n));
+                return base.line(lineNumber(n));
             }
 
             @Override
             public long lineNumber(long n) {
-                return n < snap.count() ? snap.lines()[(int) n] : snap.partial();
+                return n < snap.count() ? snap.lines()[(int) n] : snap.tentative()[(int) (n - snap.count())];
             }
 
             @Override
             public long truncatedLength(long n) {
-                long l = lineNumber(n);
-                LogFile.Block b = file.block(idx, LineIndex.blockOf(l));
-                return b == null ? -1 : b.truncatedLength((int) (l - b.firstLine()));
+                return base.truncatedLength(lineNumber(n));
+            }
+
+            @Override
+            public int origin(long n) {
+                return base.origin(lineNumber(n));
+            }
+
+            @Override
+            public long originLine(long n) {
+                return base.originLine(lineNumber(n));
+            }
+
+            @Override
+            public int[] timeStamp(long n, String text) {
+                return base.timeStamp(lineNumber(n), text);
             }
         }, false);
+        shownSource = snap.source();
         long n = view.lineCount();
         String text = trn(invert ? "filter.countInverted" : "filter.count", n, Format.count(n));
         if (at < total && total > 0) {
@@ -249,6 +274,9 @@ final class FilterResults {
         setStatus(text);
     }
 
+    /** The state of the log the shown matches refer to. */
+    private Lines shownSource;
+
     private void setStatus(String s) {
         status = s;
         statusListener.run();
@@ -258,8 +286,8 @@ final class FilterResults {
         long caret = view.caretLine();
         if (caret != lastCaret) {
             lastCaret = caret;
-            if (caret >= 0 && caret < view.lineCount()) {
-                tab.view().goToLine(view.source().lineNumber(caret), true);
+            if (caret >= 0 && caret < view.lineCount() && shownSource != null) {
+                tab.view().goToLine(tab.toShown(shownSource, view.source().lineNumber(caret)), true);
             }
         }
     }

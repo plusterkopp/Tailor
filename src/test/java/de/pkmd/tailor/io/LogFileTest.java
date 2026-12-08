@@ -229,17 +229,17 @@ class LogFileTest {
         Files.writeString(p, sb);
         try (LogFile f = new LogFile(p)) {
             f.poll();
-            LineIndex idx = f.index();
-            var hit = LineSearch.find(f, idx, 0, true, false, s -> s.startsWith("needle"), null, () -> false);
+            Lines idx = f.lines();
+            var hit = LineSearch.find(idx, 0, true, false, s -> s.startsWith("needle"), null, () -> false);
             assertEquals(1234, hit.line());
-            hit = LineSearch.find(f, idx, 1235, true, false, s -> s.startsWith("needle"), null, () -> false);
+            hit = LineSearch.find(idx, 1235, true, false, s -> s.startsWith("needle"), null, () -> false);
             assertEquals(6234, hit.line());
-            hit = LineSearch.find(f, idx, 19_999, false, false, s -> s.startsWith("needle"), null, () -> false);
+            hit = LineSearch.find(idx, 19_999, false, false, s -> s.startsWith("needle"), null, () -> false);
             assertEquals(16234, hit.line());
-            hit = LineSearch.find(f, idx, 16235, true, true, s -> s.startsWith("needle"), null, () -> false);
+            hit = LineSearch.find(idx, 16235, true, true, s -> s.startsWith("needle"), null, () -> false);
             assertEquals(1234, hit.line());
             assertTrue(hit.wrapped());
-            hit = LineSearch.find(f, idx, 1233, false, true, s -> s.startsWith("needle"), null, () -> false);
+            hit = LineSearch.find(idx, 1233, false, true, s -> s.startsWith("needle"), null, () -> false);
             assertEquals(16234, hit.line());
             assertTrue(hit.wrapped());
         }

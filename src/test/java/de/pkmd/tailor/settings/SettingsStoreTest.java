@@ -87,6 +87,64 @@ class SettingsStoreTest {
     }
 
     @Test
+    void roundTripsMergedTabsAndFileSets() throws IOException {
+        Settings s = new Settings().normalize();
+        FileEntry app = new FileEntry("/var/log/app.log", null, "UTF-8");
+        FileEntry db = new FileEntry("/var/log/db.log");
+        db.setTimeFormat("dd.MM.yy HH:mm:ss");
+        db.setTimeShift(-3600);
+        FileEntry merged = FileEntry.merged("Backend", List.of(app, db));
+        merged.setProfile("Mine");
+        TabState st = new TabState();
+        st.bookmarks.add(7L);
+        merged.setState(st);
+        s.session.add(merged);
+        FileSet set = new FileSet("Both", List.of(app, db));
+        set.setMerged(true);
+        s.fileSets.add(set);
+        s.fileSets.add(new FileSet("Apart", List.of(app)));
+
+        SettingsStore store = new SettingsStore(dir.resolve("settings.json"));
+        store.save(s);
+        String json = Files.readString(store.file());
+        assertFalse(json.contains("timeShift\": 0"), "no shift is left out");
+        Settings t = store.load();
+
+        FileEntry m = t.session.getFirst();
+        assertTrue(m.isMerged());
+        assertEquals("Backend", m.getName());
+        assertEquals("/var/log/app.log", m.getPath(), "older versions open the first file");
+        assertEquals("Mine", m.getProfile());
+        assertEquals(List.of(7L), m.getState().bookmarks);
+        assertEquals(List.of(app, db), m.getMerge());
+        assertEquals("dd.MM.yy HH:mm:ss", m.getMerge().get(1).getTimeFormat());
+        assertEquals(-3600, m.getMerge().get(1).getTimeShift());
+        assertNull(m.getMerge().getFirst().getTimeFormat());
+        assertEquals(merged, m);
+        assertEquals(merged, merged.copy());
+        assertFalse(merged.copy().getMerge() == merged.getMerge(), "a deep copy");
+        assertTrue(t.fileSets.get(0).isMerged());
+        assertFalse(t.fileSets.get(1).isMerged());
+        assertTrue(set.copy().isMerged());
+    }
+
+    @Test
+    void entriesOfOlderVersionsAreFiles() throws IOException {
+        SettingsStore store = new SettingsStore(dir.resolve("settings.json"));
+        Files.writeString(store.file(), """
+                {
+                  "session": [{"path": "/var/log/app.log", "profile": "Default"}],
+                  "fileSets": [{"name": "Logs", "files": [{"path": "/var/log/*.log"}]}]
+                }
+                """);
+        Settings s = store.load();
+        assertFalse(s.session.getFirst().isMerged());
+        assertNull(s.session.getFirst().getMerge());
+        assertEquals(0, s.session.getFirst().getTimeShift());
+        assertFalse(s.fileSets.getFirst().isMerged());
+    }
+
+    @Test
     void takesOverTheHistoryOfOlderVersions() throws IOException {
         // as Tailor 0.2.1 wrote it: texts only, the syntax and options of the bars apart
         SettingsStore store = new SettingsStore(dir.resolve("settings.json"));

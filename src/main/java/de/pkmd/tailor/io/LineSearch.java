@@ -34,31 +34,31 @@ public final class LineSearch {
      *
      * @param progress receives the current line number now and then; may be null
      */
-    public static Result find(LogFile file, LineIndex idx, long from, boolean forward, boolean wrap,
+    public static Result find(Lines lines, long from, boolean forward, boolean wrap,
                               Predicate<String> matches, LongConsumer progress, BooleanSupplier cancelled)
             throws IOException {
-        long count = idx.lineCount();
+        long count = lines.lineCount();
         if (count == 0) {
             return Result.NONE;
         }
         from = Math.max(0, Math.min(from, count));
         long hit = forward
-                ? findForward(file, idx, from, count, matches, progress, cancelled)
-                : findBackward(file, idx, Math.min(from, count - 1), 0, matches, progress, cancelled);
+                ? findForward(lines, from, count, matches, progress, cancelled)
+                : findBackward(lines, Math.min(from, count - 1), 0, matches, progress, cancelled);
         if (hit >= 0 || !wrap || cancelled.getAsBoolean()) {
             return hit >= 0 ? new Result(hit, false) : Result.NONE;
         }
         hit = forward
-                ? findForward(file, idx, 0, Math.min(from, count), matches, progress, cancelled)
-                : findBackward(file, idx, count - 1, from + 1, matches, progress, cancelled);
+                ? findForward(lines, 0, Math.min(from, count), matches, progress, cancelled)
+                : findBackward(lines, count - 1, from + 1, matches, progress, cancelled);
         return hit >= 0 ? new Result(hit, true) : Result.NONE;
     }
 
     /** First match in {@code [from, to)}. */
-    private static long findForward(LogFile file, LineIndex idx, long from, long to, Predicate<String> matches,
+    private static long findForward(Lines lines, long from, long to, Predicate<String> matches,
                                     LongConsumer progress, BooleanSupplier cancelled) throws IOException {
         long[] hit = {-1};
-        file.forEachLine(idx, from, to, (line, text) -> {
+        lines.forEachLine(from, to, (line, text) -> {
             if (matches.test(text)) {
                 hit[0] = line;
                 return false;
@@ -72,7 +72,7 @@ public final class LineSearch {
     }
 
     /** Last match in {@code [downTo, from]}. */
-    private static long findBackward(LogFile file, LineIndex idx, long from, long downTo, Predicate<String> matches,
+    private static long findBackward(Lines lines, long from, long downTo, Predicate<String> matches,
                                      LongConsumer progress, BooleanSupplier cancelled) throws IOException {
         String[] chunk = new String[BACKWARD_CHUNK];
         long end = from + 1;
@@ -80,7 +80,7 @@ public final class LineSearch {
             long start = Math.max(downTo, end - BACKWARD_CHUNK);
             long base = start;
             Arrays.fill(chunk, null);
-            file.forEachLine(idx, start, end, (line, text) -> {
+            lines.forEachLine(start, end, (line, text) -> {
                 chunk[(int) (line - base)] = text;
                 return true;
             }, cancelled);

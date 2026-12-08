@@ -18,6 +18,10 @@ import java.util.Objects;
  * The file name part of {@link #getPath()} may contain the wildcards {@code *} and {@code ?}
  * (e.g. {@code /var/log/app/app-*.log}); with {@link #isNewestOnly()} only the most recently
  * modified match is opened, which suits date-stamped logs.
+ * <p>
+ * An entry with {@link #getMerge()} files stands for a merged tab of them, with a name. Its path is
+ * that of the first file, so that older versions of Tailor open that file instead. In a merge, a
+ * file may have a time stamp pattern and a time shift.
  */
 public final class FileEntry {
 
@@ -26,6 +30,10 @@ public final class FileEntry {
     private String charset;
     private boolean newestOnly;
     private TabState state;
+    private String name;
+    private List<FileEntry> merge;
+    private String timeFormat;
+    private Long timeShift;
 
     public FileEntry() {
     }
@@ -44,7 +52,63 @@ public final class FileEntry {
         FileEntry e = new FileEntry(path, profile, charset);
         e.newestOnly = newestOnly;
         e.state = state == null ? null : state.copy();
+        e.name = name;
+        e.merge = merge == null ? null : new ArrayList<>(merge.stream().map(FileEntry::copy).toList());
+        e.timeFormat = timeFormat;
+        e.timeShift = timeShift;
         return e;
+    }
+
+    /** A merged tab of {@code files}, named {@code name}. */
+    public static FileEntry merged(String name, List<FileEntry> files) {
+        FileEntry e = new FileEntry(files.isEmpty() ? null : files.getFirst().getPath());
+        e.name = name;
+        e.merge = new ArrayList<>(files);
+        return e;
+    }
+
+    /** True for a merged tab. */
+    public boolean isMerged() {
+        return merge != null && !merge.isEmpty();
+    }
+
+    /** The files of a merged tab, in their order; null for a file. */
+    public List<FileEntry> getMerge() {
+        return merge;
+    }
+
+    public void setMerge(List<FileEntry> merge) {
+        this.merge = merge == null ? null : new ArrayList<>(merge);
+        if (isMerged()) {
+            path = this.merge.getFirst().getPath();
+        }
+    }
+
+    /** Name of a merged tab; null for a file. */
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    /** Time stamp pattern of a file in a merge (Java's date letters); null to detect it. */
+    public String getTimeFormat() {
+        return timeFormat;
+    }
+
+    public void setTimeFormat(String timeFormat) {
+        this.timeFormat = timeFormat == null || timeFormat.isBlank() ? null : timeFormat;
+    }
+
+    /** Seconds added to the times of a file in a merge. */
+    public long getTimeShift() {
+        return timeShift == null ? 0 : timeShift;
+    }
+
+    public void setTimeShift(long seconds) {
+        timeShift = seconds == 0 ? null : seconds;
     }
 
     public boolean isPattern() {
@@ -137,16 +201,18 @@ public final class FileEntry {
     @Override
     public boolean equals(Object o) {
         return o instanceof FileEntry e && Objects.equals(path, e.path) && Objects.equals(profile, e.profile)
-                && Objects.equals(charset, e.charset) && newestOnly == e.newestOnly;
+                && Objects.equals(charset, e.charset) && newestOnly == e.newestOnly && Objects.equals(name, e.name)
+                && Objects.equals(merge, e.merge) && Objects.equals(timeFormat, e.timeFormat)
+                && getTimeShift() == e.getTimeShift();
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(path, profile, charset, newestOnly);
+        return Objects.hash(path, profile, charset, newestOnly, name, merge, timeFormat, getTimeShift());
     }
 
     @Override
     public String toString() {
-        return path;
+        return isMerged() ? name : path;
     }
 }

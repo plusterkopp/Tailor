@@ -45,7 +45,7 @@ public final class MergedLines implements Lines {
         return generation;
     }
 
-    long version() {
+    public long version() {
         return version;
     }
 

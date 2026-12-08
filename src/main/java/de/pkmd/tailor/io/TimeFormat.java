@@ -17,6 +17,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+import static de.pkmd.tailor.Messages.tr;
+
 /**
  * A way log lines write their time stamp: finds it near the start of a line and turns it into
  * microseconds since 1970 (UTC). A time stamp without an offset is local time in the zone given.
@@ -307,7 +309,7 @@ public abstract class TimeFormat {
         /** A regex finding what {@code pattern} writes. */
         private static Pattern compile(String pattern) {
             if (pattern == null || pattern.isBlank()) {
-                throw new IllegalArgumentException("empty");
+                throw new IllegalArgumentException(tr("timeFormat.empty"));
             }
             try {
                 DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH);
@@ -322,14 +324,14 @@ public abstract class TimeFormat {
                 if (c == '\'') {
                     int end = pattern.indexOf('\'', i + 1);
                     if (end < 0) {
-                        throw new IllegalArgumentException("unclosed quote");
+                        throw new IllegalArgumentException(tr("timeFormat.unclosedQuote"));
                     }
                     re.append(end == i + 1 ? "'" : Pattern.quote(pattern.substring(i + 1, end)));
                     i = end + 1;
                     continue;
                 }
                 if (c == '[' || c == ']') {
-                    throw new IllegalArgumentException("optional sections are not supported");
+                    throw new IllegalArgumentException(tr("timeFormat.optional"));
                 }
                 int n = 1;
                 while (i + n < pattern.length() && pattern.charAt(i + n) == c) {
@@ -346,7 +348,7 @@ public abstract class TimeFormat {
                 i += n;
             }
             if (!letters) {
-                throw new IllegalArgumentException("no date letters");
+                throw new IllegalArgumentException(tr("timeFormat.noLetters"));
             }
             String r = re.toString();
             if (Character.isDigit(firstDigitLetter(pattern))) {
@@ -380,7 +382,7 @@ public abstract class TimeFormat {
                 case 'Z' -> n <= 3 ? "[+-]\\d{4}" : n == 4 ? "(?:GMT|UTC)?(?:[+-]\\d{2}:\\d{2})?|Z" : "Z|[+-]\\d{2}:\\d{2}";
                 case 'z', 'V', 'O', 'v' -> "[\\p{L}/_+\\-:\\d]+";
                 case 'G' -> "\\p{L}+";
-                default -> throw new IllegalArgumentException("unsupported letter " + c);
+                default -> throw new IllegalArgumentException(tr("timeFormat.letter", c));
             };
         }
     }

@@ -73,7 +73,23 @@ Java 21, Swing + FlatLaf, no native code.
   tabs, their titles can have a font of their own, e.g. a condensed one (Settings › Appearance lists
   the narrow fonts on request), and the tabs can be lower.
 - **File sets**: named groups of files (with wildcards, optionally only the newest match), per-file
-  highlight profile and encoding; open with one click or `--fileset NAME`.
+  highlight profile and encoding; open with one click or `--fileset NAME`, a tab per file or all of
+  them as one merged tab.
+- **Merged logs**: *Merge Tabs…* in the right-click menu of a tab (also File › Merge Tabs…,
+  Ctrl+Shift+M) merges the files you check into one tab, sorted by their time stamps. Lines without
+  one, like stack traces, stay with the line above; lines before the first time stamp of a file come
+  first; lines with the same time keep the order of the files in the dialog. The time stamp formats
+  are detected: ISO 8601 (`T` or space, `,` or `.` before the fraction, offsets), `yyyy/MM/dd`,
+  `dd.MM.yyyy`, log4j's `dd MMM yyyy`, syslog's `MMM d` (with the year from the file date) and
+  Apache's `[dd/MMM/yyyy:HH:mm:ss Z]`; for others, enter a pattern with Java date letters. Times
+  without an offset are local time, and a shift per file corrects a clock that is off. Each line
+  shows the file it comes from by a muted color behind its time stamp and a stripe at the edge of
+  the gutter; the tab's tooltip lists the colors, the status bar shows the file and line number of
+  the current line, and *Show in …* in the right-click menu opens the file at that line. Lines that
+  arrive late are sorted into place while the view stays where it is; filter, find, bookmarks, go
+  to line, copy and follow work as in any tab. A merged tab does not depend on the tabs it was made
+  from, is restored on the next start and can be edited (*Edit Merge…*) or saved as a file set. It
+  needs about one byte per line on top of the files' own indexes.
 - **State**: open files with their follow mode, position and bookmarks, the filter and find
   queries, the find history and window geometry are restored on the next start (autosaved every
   30 s). Settings export/import (selectively: profiles, file sets, saved filters, general settings,
@@ -141,6 +157,7 @@ Once released, a tag stays where it is; fixes go into the next version.
 | Ctrl+T, Alt+Z, Ctrl+Shift+L | follow tail, word wrap, line numbers |
 | Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel | zoom |
 | Ctrl+O, Ctrl+W, Ctrl+PgDn / PgUp, F5 | open, close tab, switch tab, reload |
+| Ctrl+Shift+M | merge tabs by time stamp |
 
 ## Design notes
 

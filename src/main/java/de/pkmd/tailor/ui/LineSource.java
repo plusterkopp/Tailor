@@ -1,7 +1,10 @@
 package de.pkmd.tailor.ui;
 
+import de.pkmd.tailor.io.FileLines;
 import de.pkmd.tailor.io.LineIndex;
+import de.pkmd.tailor.io.Lines;
 import de.pkmd.tailor.io.LogFile;
+import de.pkmd.tailor.io.MergedLines;
 
 import java.util.List;
 
@@ -24,6 +27,21 @@ public interface LineSource {
         return n;
     }
 
+    /** In a merged log, the index of the file line {@code n} comes from; else -1. */
+    default int origin(long n) {
+        return -1;
+    }
+
+    /** In a merged log, the number of line {@code n} in the file it comes from. */
+    default long originLine(long n) {
+        return lineNumber(n);
+    }
+
+    /** In a merged log, start and end of the time stamp in {@code text}, line {@code n}; else null. */
+    default int[] timeStamp(long n, String text) {
+        return null;
+    }
+
     static LineSource of(List<String> lines) {
         return new LineSource() {
             @Override
@@ -40,21 +58,58 @@ public interface LineSource {
 
     /** A view of one index snapshot of a log file. */
     static LineSource of(LogFile file, LineIndex idx) {
+        return of(new FileLines(file, idx, file.generation()));
+    }
+
+    /** A view of one state of a log file or of a merged log. */
+    static LineSource of(Lines lines) {
+        if (lines instanceof MergedLines m) {
+            return new LineSource() {
+                @Override
+                public long lineCount() {
+                    return m.lineCount();
+                }
+
+                @Override
+                public String line(long n) {
+                    return m.line(n);
+                }
+
+                @Override
+                public long truncatedLength(long n) {
+                    return m.truncatedLength(n);
+                }
+
+                @Override
+                public int origin(long n) {
+                    return n >= 0 && n < m.lineCount() ? m.origin(n) : -1;
+                }
+
+                @Override
+                public long originLine(long n) {
+                    return m.originLine(n);
+                }
+
+                @Override
+                public int[] timeStamp(long n, String text) {
+                    return m.timeStamp(n, text);
+                }
+            };
+        }
         return new LineSource() {
             @Override
             public long lineCount() {
-                return idx.lineCount();
+                return lines.lineCount();
             }
 
             @Override
             public String line(long n) {
-                return file.line(idx, n);
+                return lines.line(n);
             }
 
             @Override
             public long truncatedLength(long n) {
-                LogFile.Block b = file.block(idx, LineIndex.blockOf(n));
-                return b == null ? -1 : b.truncatedLength((int) (n - b.firstLine()));
+                return lines.truncatedLength(n);
             }
         };
     }

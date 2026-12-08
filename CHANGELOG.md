@@ -5,6 +5,8 @@ candidates, so a line break in it is a line break there too.
 
 ## 0.4.0 – not released yet
 
+- **Merged logs:** *Merge Tabs…* in the right-click menu of a tab (also File › Merge Tabs…, Ctrl+Shift+M) merges the files you check into one tab, sorted by their time stamps; lines without one, like stack traces, stay with the line above. Each line shows the file it comes from by a muted color behind its time stamp and a stripe at the edge of the gutter: the tab's tooltip lists the files with their colors, the status bar shows the file and line number of the current line, and *Show in …* in the right-click menu opens the file at that line. Tailor detects the common time stamp formats (ISO 8601, yyyy/MM/dd, dd.MM.yyyy, log4j, syslog, Apache); for others, enter a pattern with Java date letters, and a shift per file corrects a clock that is off. Lines that arrive late are sorted into place while the view stays where it is; filter, find, bookmarks, go to line, copy and follow work as in other tabs. A merged tab does not depend on the tabs it was made from, is restored on the next start, and can be edited (*Edit Merge…*) or saved as a file set. File sets can open their files as one merged tab (*Open as one merged tab* in the file set dialog).
+
 ## 0.3.0 – 2026-12-08
 
 Tailor 0.3.0 lets you save the filters you want to keep and use them with Alt+1 … Alt+9, and a right click into a log view opens a menu to copy, find or filter the selection. To update, replace the jar; your settings are kept, and the filter history of 0.2.1 becomes your saved filters.

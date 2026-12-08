@@ -7,16 +7,20 @@ import de.pkmd.tailor.highlight.Highlighter;
 import de.pkmd.tailor.highlight.Query;
 import de.pkmd.tailor.io.FilePoller;
 import de.pkmd.tailor.io.LogFile;
+import de.pkmd.tailor.io.LogMerge;
+import de.pkmd.tailor.io.TimeFormat;
 import de.pkmd.tailor.settings.FileEntry;
 import de.pkmd.tailor.settings.FileSet;
 import de.pkmd.tailor.settings.SavedFilter;
 import de.pkmd.tailor.settings.Settings;
 import de.pkmd.tailor.settings.SettingsStore;
+import de.pkmd.tailor.settings.TabState;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComboBox;
@@ -83,6 +87,7 @@ public final class MainFrame extends JFrame {
     private static final KeyStroke FIND = KeyStroke.getKeyStroke(KeyEvent.VK_F, MENU);
     private static final KeyStroke TOGGLE_BOOKMARK = KeyStroke.getKeyStroke(KeyEvent.VK_F2, MENU);
     private static final KeyStroke SAVE_FILTER = KeyStroke.getKeyStroke(KeyEvent.VK_S, MENU);
+    private static final KeyStroke MERGE_TABS = KeyStroke.getKeyStroke(KeyEvent.VK_M, MENU | InputEvent.SHIFT_DOWN_MASK);
     /** Most saved filters the Filters menu lists; the dialog has them all. */
     private static final int MAX_FILTERS_IN_MENU = 20;
     private static final List<String> COMMON_CHARSETS = List.of("UTF-8", "ISO-8859-1", "ISO-8859-15",
@@ -97,6 +102,8 @@ public final class MainFrame extends JFrame {
         return t;
     });
     private final Map<String, Highlighter> highlighters = new HashMap<>();
+    /** The open files, shared by the tabs showing them. */
+    private final Map<Path, SharedFile> shared = new HashMap<>();
     private ViewConfig viewConfig;
 
     private final FileTabs tabs = new FileTabs();
@@ -240,6 +247,11 @@ public final class MainFrame extends JFrame {
         }
     }
 
+    /** The background of the log views, which colors like those of merged files are made for. */
+    java.awt.Color viewBackground() {
+        return viewConfig.background();
+    }
+
     Highlighter highlighter(String profile) {
         HighlightProfile p = settings.profile(profile);
         return highlighters.computeIfAbsent(p.getName(), n -> Highlighter.compile(p, viewConfig.colors()));
@@ -260,37 +272,127 @@ public final class MainFrame extends JFrame {
         }
     }
 
-    /** Opens the file (or selects its tab if it is already open). */
+    /**
+     * Opens the file (or selects its tab if it is already open), or for a merged entry a merged
+     * tab of its files.
+     */
     LogTab openFile(FileEntry entry) {
+        if (entry.isMerged()) {
+            return openMerged(entry, -1);
+        }
         Path path = Path.of(entry.getPath()).toAbsolutePath().normalize();
         for (LogTab t : allTabs()) {
-            if (t.file().path().equals(path)) {
+            if (!t.isMerged() && t.file().path().equals(path)) {
                 return t;
             }
         }
-        LogFile file = new LogFile(path);
-        file.setDefaultCharset(charsetOrNull(settings.defaultCharset, Charset.defaultCharset()));
-        file.setMaxLineBytes(settings.maxLineKiB * 1024);
-        Charset cs = charsetOrNull(entry.getCharset(), null);
-        if (cs != null) {
-            file.setCharset(cs);
-        }
+        LogFile file = acquire(path, entry.getCharset());
         String profile = settings.findProfile(entry.getProfile()).map(HighlightProfile::getName)
                 .orElse(HighlightProfile.DEFAULT_NAME);
         LogTab tab = new LogTab(this, file, viewConfig, highlighter(profile), profile, entry.getState());
         tab.view().setSearchPattern(findBar.highlightPattern());
-        tabs.addTab(path.getFileName().toString(), null, tab, path.toString());
+        tabs.addTab(tab.title(), null, tab, tab.tooltip());
         settings.addRecent(path.toString());
-        poller.add(file);
         if (tabs.getTabCount() == 1) {
             tabs.setSelectedIndex(0);
         }
         return tab;
     }
 
+    /**
+     * Opens a tab with the files of {@code spec} merged by time, at tab position {@code index}, or
+     * at the end if -1. A file listed twice is merged once.
+     */
+    LogTab openMerged(FileEntry spec, int index) {
+        List<LogFile> files = new ArrayList<>();
+        List<FileEntry> used = new ArrayList<>();
+        List<LogMerge.Source> sources = new ArrayList<>();
+        for (FileEntry e : spec.getMerge()) {
+            Path path = Path.of(e.getPath()).toAbsolutePath().normalize();
+            if (files.size() == LogMerge.MAX_FILES || files.stream().anyMatch(f -> f.path().equals(path))) {
+                continue;
+            }
+            LogFile f = acquire(path, e.getCharset());
+            files.add(f);
+            FileEntry u = e.copy();
+            u.setPath(path.toString());
+            u.setState(null);
+            used.add(u);
+            sources.add(new LogMerge.Source(f, timeFormat(e.getTimeFormat()), e.getTimeShift()));
+        }
+        FileEntry s = FileEntry.merged(spec.getName(), used);
+        String profile = settings.findProfile(spec.getProfile()).map(HighlightProfile::getName)
+                .orElse(HighlightProfile.DEFAULT_NAME);
+        LogTab tab = new LogTab(this, s, files, new LogMerge(sources), viewConfig, highlighter(profile), profile,
+                spec.getState());
+        tab.view().setSearchPattern(findBar.highlightPattern());
+        if (index >= 0 && index <= tabs.getTabCount()) {
+            tabs.insertTab(tab.title(), Icons.merged(), tab, tab.tooltip(), index);
+        } else {
+            tabs.addTab(tab.title(), Icons.merged(), tab, tab.tooltip());
+        }
+        if (tabs.getTabCount() == 1) {
+            tabs.setSelectedIndex(0);
+        }
+        return tab;
+    }
+
+    /** The time stamp format for a pattern of a merged file; null to detect it. */
+    private static TimeFormat timeFormat(String pattern) {
+        try {
+            return pattern == null ? null : TimeFormat.ofPattern(pattern);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** A file open in one or more tabs. */
+    private static final class SharedFile {
+        final LogFile file;
+        int users;
+
+        SharedFile(LogFile file) {
+            this.file = file;
+        }
+    }
+
+    /**
+     * The file at {@code path}, shared with the tabs that already show it; polled while a tab
+     * shows it. An encoding given replaces the one it has.
+     */
+    LogFile acquire(Path path, String charset) {
+        SharedFile s = shared.get(path);
+        if (s == null) {
+            LogFile file = new LogFile(path);
+            file.setDefaultCharset(charsetOrNull(settings.defaultCharset, Charset.defaultCharset()));
+            file.setMaxLineBytes(settings.maxLineKiB * 1024);
+            s = new SharedFile(file);
+            shared.put(path, s);
+            poller.add(file);
+        }
+        Charset cs = charsetOrNull(charset, null);
+        if (cs != null && !cs.equals(s.file.forcedCharset())) {
+            s.file.setCharset(cs);
+            poller.pollNow(s.file);
+        }
+        s.users++;
+        return s.file;
+    }
+
+    /** A tab no longer shows {@code file}; it is closed when no tab shows it. */
+    void release(LogFile file) {
+        SharedFile s = shared.get(file.path());
+        if (s != null && s.file == file && --s.users == 0) {
+            shared.remove(file.path());
+            poller.remove(file);
+            file.close();
+        }
+    }
+
     public void openFileSet(FileSet set) {
         LogTab first = null;
         List<String> missing = new ArrayList<>();
+        List<FileEntry> concreteEntries = new ArrayList<>();
         for (FileEntry e : set.getFiles()) {
             List<Path> paths = e.resolve();
             if (paths.isEmpty()) {
@@ -299,6 +401,15 @@ public final class MainFrame extends JFrame {
             for (Path p : paths) {
                 FileEntry concrete = e.copy();
                 concrete.setPath(p.toString());
+                concreteEntries.add(concrete);
+            }
+        }
+        if (set.isMerged()) {
+            if (!concreteEntries.isEmpty()) {
+                first = openMerged(FileEntry.merged(set.getName(), concreteEntries), -1);
+            }
+        } else {
+            for (FileEntry concrete : concreteEntries) {
                 LogTab t = openFile(concrete);
                 if (first == null) {
                     first = t;
@@ -406,11 +517,28 @@ public final class MainFrame extends JFrame {
     List<FileEntry> openTabEntries(boolean withState) {
         List<FileEntry> l = new ArrayList<>();
         for (LogTab t : allTabs()) {
-            Charset cs = t.file().forcedCharset();
             String profile = HighlightProfile.DEFAULT_NAME.equals(t.profileName()) ? null : t.profileName();
+            if (t.isMerged()) {
+                if (withState) {
+                    FileEntry e = t.mergeSpec().copy();
+                    e.setProfile(profile);
+                    e.setState(t.captureState());
+                    l.add(e);
+                } else { // a file set has the merged files
+                    for (FileEntry src : t.mergeSpec().getMerge()) {
+                        if (l.stream().noneMatch(x -> x.getPath().equals(src.getPath()))) {
+                            l.add(src.copy());
+                        }
+                    }
+                }
+                continue;
+            }
+            Charset cs = t.file().forcedCharset();
             FileEntry e = new FileEntry(t.file().path().toString(), profile, cs == null ? null : cs.name());
             if (withState) {
                 e.setState(t.captureState());
+            } else {
+                l.removeIf(x -> x.getPath().equals(e.getPath()));
             }
             l.add(e);
         }
@@ -474,8 +602,8 @@ public final class MainFrame extends JFrame {
 
     private void updateTabTitle(int i) {
         LogTab t = tab(i);
-        String name = t.file().path().getFileName().toString();
-        boolean missing = t.file().state() == LogFile.State.MISSING;
+        String name = t.title();
+        boolean missing = !t.isMerged() && t.file().state() == LogFile.State.MISSING;
         String title = (t.isUnseen() ? "● " : "") + (missing ? tr("tab.missing", name) : name);
         if (!title.equals(tabs.getTitleAt(i))) {
             tabs.setTitleAt(i, title);
@@ -491,7 +619,7 @@ public final class MainFrame extends JFrame {
             t.markSeen();
             updateTabTitle(tabs.getSelectedIndex());
             SwingUtilities.invokeLater(() -> t.view().requestFocusInWindow());
-            setTitle(t.file().path() + " – Tailor");
+            setTitle(t.longTitle() + " – Tailor");
         } else {
             setTitle("Tailor");
         }
@@ -507,15 +635,23 @@ public final class MainFrame extends JFrame {
             return;
         }
         String msg = t.message();
+        Icon icon = null;
         if (msg == null) {
-            LogFile f = t.file();
-            msg = f.state() == LogFile.State.ERROR ? tr("status.error", f.error()) : f.path().toString();
-            if (f.lastAppend() > 0) {
-                long ago = (System.currentTimeMillis() - f.lastAppend()) / 1000;
+            if (t.isMerged()) {
+                msg = t.mergeStatus();
+                icon = t.mergeStatusIcon();
+            } else {
+                LogFile f = t.file();
+                msg = f.state() == LogFile.State.ERROR ? tr("status.error", f.error()) : f.path().toString();
+            }
+            long last = t.files().stream().mapToLong(LogFile::lastAppend).max().orElse(0);
+            if (last > 0) {
+                long ago = (System.currentTimeMillis() - last) / 1000;
                 msg += "   • " + (ago < 2 ? tr("status.updatedNow")
                         : ago < 120 ? tr("status.updatedSeconds", ago) : tr("status.updatedMinutes", ago / 60));
             }
         }
+        statusLeft.setIcon(icon);
         statusLeft.setText(msg);
         statusRight.setText(t.statusText() + (t.view().isFollow() ? "   ⬇ " + tr("status.following") : ""));
     }
@@ -557,6 +693,22 @@ public final class MainFrame extends JFrame {
             m.add(item(tr("tab.closeOthers"), () -> closeOthers(t)));
             m.add(item(tr("tab.closeAll"), () -> closeOthers(null)));
             m.addSeparator();
+            JMenuItem merge = item(tr("tab.merge"), MERGE_TABS, () -> mergeTabs(t));
+            merge.setEnabled(fileTabs().size() >= 2);
+            if (!merge.isEnabled()) {
+                merge.setToolTipText(tr("merge.needTwo"));
+            }
+            m.add(merge);
+            if (t.isMerged()) {
+                m.add(item(tr("tab.editMerge"), () -> editMerge(t)));
+                m.add(item(tr("tab.saveMergeAsFileSet"), () -> saveFileSet(t.mergeSpec().getName(),
+                        t.mergeSpec().getMerge().stream().map(FileEntry::copy).toList(), true)));
+                m.addSeparator();
+                m.add(item(tr("action.reload"), t::reload));
+                m.show(tabs, e.getX(), e.getY());
+                return;
+            }
+            m.addSeparator();
             m.add(item(tr("tab.copyPath"), () -> copyToClipboard(t.file().path().toString())));
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
                 m.add(item(tr("tab.openFolder"), () -> {
@@ -587,13 +739,16 @@ public final class MainFrame extends JFrame {
         poller.setInterval(settings.pollIntervalMs);
         viewConfig = ViewConfig.from(settings);
         highlighters.clear();
+        for (SharedFile f : shared.values()) {
+            f.file.setMaxLineBytes(settings.maxLineKiB * 1024);
+            f.file.setDefaultCharset(charsetOrNull(settings.defaultCharset, Charset.defaultCharset()));
+        }
         for (LogTab t : allTabs()) {
-            t.file().setMaxLineBytes(settings.maxLineKiB * 1024);
-            t.file().setDefaultCharset(charsetOrNull(settings.defaultCharset, Charset.defaultCharset()));
             String profile = settings.findProfile(t.profileName()).map(HighlightProfile::getName)
                     .orElse(HighlightProfile.DEFAULT_NAME);
             t.setProfile(profile, highlighter(profile));
             t.setConfig(viewConfig);
+            tabs.setToolTipTextAt(tabs.indexOfComponent(t), t.tooltip()); // merged tabs: colors of the theme
         }
         updateControls();
         updateStatus();
@@ -788,6 +943,8 @@ public final class MainFrame extends JFrame {
             }
         });
         file.add(recent);
+        file.addSeparator();
+        file.add(item(tr("menu.mergeTabs"), MERGE_TABS, () -> mergeTabs(current())));
         file.addSeparator();
         file.add(item(tr("action.reload"), KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), () -> withTab(LogTab::reload)));
         file.add(item(tr("menu.closeTab"), KeyStroke.getKeyStroke(KeyEvent.VK_W, MENU), () -> closeTab(current())));
@@ -1012,7 +1169,8 @@ public final class MainFrame extends JFrame {
     private void buildEncodingMenu(JMenu menu) {
         menu.removeAll();
         LogTab t = current();
-        Charset forced = t == null ? null : t.file().forcedCharset();
+        boolean single = t != null && !t.isMerged();
+        Charset forced = single ? t.file().forcedCharset() : null;
         ButtonGroup g = new ButtonGroup();
         JRadioButtonMenuItem auto = new JRadioButtonMenuItem(tr("encoding.auto"), forced == null);
         auto.addActionListener(e -> withTab(x -> x.setCharset(null)));
@@ -1039,7 +1197,7 @@ public final class MainFrame extends JFrame {
             }
         }));
         for (var c : menu.getMenuComponents()) {
-            c.setEnabled(t != null);
+            c.setEnabled(single);
         }
     }
 
@@ -1088,6 +1246,14 @@ public final class MainFrame extends JFrame {
         filter.setEnabled(oneLineSelection(v) != null);
         m.add(filter);
         m.add(item(tr("menu.ruleFromSelection"), () -> ruleFromSelection(v)));
+        LogTab owner = tabOf(v);
+        long at = selection ? v.selectionStart().line() : v.caretLine();
+        Path origin = owner != null ? owner.originPath(v, at) : null;
+        if (origin != null) {
+            m.addSeparator();
+            long originLine = v.source().originLine(at);
+            m.add(item(tr("menu.showInFile", origin.getFileName()), () -> showInFile(origin, originLine)));
+        }
         if (v.isBookmarksEnabled()) {
             m.addSeparator();
             m.add(item(tr("menu.toggleBookmark"), TOGGLE_BOOKMARK, v::toggleBookmark));
@@ -1217,13 +1383,22 @@ public final class MainFrame extends JFrame {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        String name = JOptionPane.showInputDialog(this, tr("fileSet.newName", open.size()), tr("fileSet.save"),
-                JOptionPane.PLAIN_MESSAGE);
+        saveFileSet(null, openTabEntries(false), false);
+    }
+
+    /**
+     * Asks for a name, suggesting {@code suggested}, and saves a file set of {@code entries}, opened
+     * as one merged tab if {@code merged}.
+     */
+    private void saveFileSet(String suggested, List<FileEntry> entries, boolean merged) {
+        String name = (String) JOptionPane.showInputDialog(this, tr("fileSet.newName", entries.size()),
+                tr("fileSet.save"), JOptionPane.PLAIN_MESSAGE, null, null, suggested);
         if (name == null || name.isBlank()) {
             return;
         }
         name = name.trim();
-        FileSet set = new FileSet(name, openTabEntries(false));
+        FileSet set = new FileSet(name, entries);
+        set.setMerged(merged);
         String n = name;
         int existing = -1;
         for (int i = 0; i < settings.fileSets.size(); i++) {
@@ -1242,6 +1417,92 @@ public final class MainFrame extends JFrame {
             settings.fileSets.add(set);
         }
         saveSettings();
+    }
+
+    // ------------------------------------------------------------------ merged tabs
+
+    /** The tabs showing a single file. */
+    private List<LogTab> fileTabs() {
+        return allTabs().stream().filter(t -> !t.isMerged()).toList();
+    }
+
+    /** The tab {@code v} belongs to, as its main view or its filter results. */
+    private LogTab tabOf(LogView v) {
+        for (LogTab t : allTabs()) {
+            if (t.view() == v || t.results().view() == v) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Asks which open files to merge, with those of {@code from} checked, and opens a merged tab
+     * of them.
+     */
+    private void mergeTabs(LogTab from) {
+        List<LogTab> open = fileTabs();
+        if (open.size() < 2) {
+            JOptionPane.showMessageDialog(this, tr("merge.needTwo"), tr("merge.title"),
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<MergeDialog.Candidate> candidates = new ArrayList<>();
+        for (LogTab t : open) {
+            boolean checked = from != null && from.files().contains(t.file());
+            candidates.add(new MergeDialog.Candidate(t.file(), checked, null, 0));
+        }
+        FileEntry spec = MergeDialog.show(this, tr("merge.title"), candidates, null);
+        if (spec != null) {
+            tabs.setSelectedComponent(openMerged(spec, -1));
+        }
+    }
+
+    /** Lets the user change which files {@code t} merges, their order, time formats and shifts. */
+    private void editMerge(LogTab t) {
+        List<MergeDialog.Candidate> candidates = new ArrayList<>();
+        List<FileEntry> spec = t.mergeSpec().getMerge();
+        for (int i = 0; i < t.files().size(); i++) {
+            FileEntry e = spec.get(i);
+            candidates.add(new MergeDialog.Candidate(t.files().get(i), true, e.getTimeFormat(), e.getTimeShift()));
+        }
+        for (LogTab o : fileTabs()) {
+            if (!t.files().contains(o.file())) {
+                candidates.add(new MergeDialog.Candidate(o.file(), false, null, 0));
+            }
+        }
+        FileEntry edited = MergeDialog.show(this, tr("merge.editTitle"), candidates, t.mergeSpec().getName());
+        if (edited == null) {
+            return;
+        }
+        edited.setProfile(HighlightProfile.DEFAULT_NAME.equals(t.profileName()) ? null : t.profileName());
+        TabState state = new TabState();
+        state.follow = t.view().isFollow();
+        edited.setState(state);
+        int index = tabs.indexOfComponent(t);
+        boolean selected = t == current();
+        LogTab n = openMerged(edited, index); // before closing t, so that its files stay open
+        closeTab(t);
+        if (selected) {
+            tabs.setSelectedComponent(n);
+        }
+    }
+
+    /** Shows line {@code line} of {@code path} in its own tab, opening one if needed. */
+    private void showInFile(Path path, long line) {
+        LogTab target = null;
+        for (LogTab t : fileTabs()) {
+            if (t.file().path().equals(path)) {
+                target = t;
+            }
+        }
+        if (target == null) {
+            target = openFile(new FileEntry(path.toString()));
+        }
+        tabs.setSelectedComponent(target);
+        target.showLine(line);
+        LogTab t = target;
+        SwingUtilities.invokeLater(() -> t.view().requestFocusInWindow());
     }
 
     private void showShortcuts() {

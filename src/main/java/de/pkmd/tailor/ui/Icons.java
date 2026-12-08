@@ -156,6 +156,16 @@ final class Icons {
         });
     }
 
+    /** Two lines joining into one: a merged log. */
+    static Icon merged() {
+        return new ToolIcon(true, (g, p) -> {
+            g.setColor(p.glyph());
+            g.setStroke(stroke(1.6f));
+            g.draw(path(3, 2, 3, 5, 8, 10, 8, 14));
+            g.draw(path(13, 2, 13, 5, 8, 10));
+        });
+    }
+
     /** A funnel. */
     static Icon filter() {
         return new ToolIcon(true, (g, p) -> {

@@ -601,6 +601,10 @@ public final class MainFrame extends JFrame {
 
     void applyTheme() {
         Themes.apply(settings.theme);
+        if (split.getParent() == null) {
+            SwingUtilities.updateComponentTreeUI(split); // out of the window with the filter pane
+        }
+        filterPane.updateUIOutOfSight(allTabs());
         applySettings();
     }
 

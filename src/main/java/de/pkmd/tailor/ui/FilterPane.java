@@ -15,11 +15,14 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 import static de.pkmd.tailor.Messages.tr;
@@ -94,6 +97,22 @@ final class FilterPane extends JPanel {
                 owner.setFilterVisible(false);
             }
         });
+    }
+
+    /**
+     * Takes a new theme over where FlatLaf, which updates only what is in a window, does not: this
+     * pane while it is hidden, the results of the tabs it does not show, the note for no tab.
+     */
+    void updateUIOutOfSight(List<LogTab> tabs) {
+        List<JComponent> parts = new ArrayList<>(List.of(this, noTab));
+        for (LogTab t : tabs) {
+            parts.add(t.results().pane());
+        }
+        for (JComponent c : parts) {
+            if (c.getParent() == null) {
+                SwingUtilities.updateComponentTreeUI(c);
+            }
+        }
     }
 
     /** Shows the results of {@code tab} (null: none), bringing them up to date with the query. */

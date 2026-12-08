@@ -3,6 +3,8 @@
 Each section becomes the notes of the GitHub release of its version and of its release
 candidates, so a line break in it is a line break there too.
 
+## 0.4.0 – not released yet
+
 ## 0.3.0 – 2026-12-08
 
 Tailor 0.3.0 lets you save the filters you want to keep and use them with Alt+1 … Alt+9, and a right click into a log view opens a menu to copy, find or filter the selection. To update, replace the jar; your settings are kept, and the filter history of 0.2.1 becomes your saved filters.

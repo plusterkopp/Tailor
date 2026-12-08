@@ -350,7 +350,8 @@ class QueryBarTest {
             assertEquals(Query.Mode.TEXT + " · " + tr("query.history.invert"), QueryBar.describe(INVERTED));
             assertEquals(Query.Mode.SIMPLE.toString(), QueryBar.describe(SIMPLE));
 
-            QueryEntry wide = new QueryEntry("^\\d{4}-\\d\\d-\\d\\d .*(ERROR|FATAL) .*Connection(Refused|Reset)Exception",
+            // wide for the field, but within the widest list even in a wide font (a CI machine's)
+            QueryEntry wide = new QueryEntry("^\\d{4}-\\d\\d .*(ERROR|FATAL) .*Refused",
                     Query.Mode.REGEX, true, false);
             history.addAll(List.of(SIMPLE, wide));
             JList<Object> list = list(bar);

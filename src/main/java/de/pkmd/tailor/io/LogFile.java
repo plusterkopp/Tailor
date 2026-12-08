@@ -110,6 +110,7 @@ public final class LogFile implements AutoCloseable {
     private volatile TextEncoding encoding = TextEncoding.UTF8;
     private volatile LineIndex index = new LineIndexer(TextEncoding.UTF8).snapshot();
     private volatile long generation;
+    private volatile FileLines lines = new FileLines(this, index, 0);
     private volatile State state = State.OPENING;
     private volatile String error;
     private volatile double progress = 1;
@@ -126,6 +127,11 @@ public final class LogFile implements AutoCloseable {
 
     public LineIndex index() {
         return index;
+    }
+
+    /** The current index snapshot with its generation, which always belong together. */
+    public FileLines lines() {
+        return lines;
     }
 
     public long generation() {
@@ -287,6 +293,7 @@ public final class LogFile implements AutoCloseable {
         clearCache();
         generation++;
         index = ix.snapshot();
+        lines = new FileLines(this, index, generation);
         fire(Change.RESET);
         return ix;
     }
@@ -352,6 +359,7 @@ public final class LogFile implements AutoCloseable {
             return;
         }
         index = ix.snapshot();
+        lines = new FileLines(this, index, generation);
         lastAppend = System.currentTimeMillis();
         fire(Change.APPENDED);
     }

@@ -2,6 +2,7 @@ package de.pkmd.tailor.ui;
 
 import de.pkmd.tailor.highlight.Query;
 import de.pkmd.tailor.settings.FilterState;
+import de.pkmd.tailor.settings.QueryEntry;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -19,27 +20,34 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.util.regex.Pattern;
 
 import static de.pkmd.tailor.Messages.tr;
 
 /**
  * The filter pane below the tabs. Its query belongs to the window, so it stays as it is when
- * switching tabs; the list below shows the matching lines of the selected tab's file.
+ * switching tabs; the list below shows the matching lines of the selected tab's file. The list at
+ * the query holds the saved filters, see {@link SavedFilters}.
  */
 final class FilterPane extends JPanel {
 
     private final MainFrame owner;
     private final QueryBar query;
+    private final SavedFilters saved;
     private final JCheckBox invert = new JCheckBox(tr("filter.invert"));
     private final JLabel status = new JLabel(" ");
     private final JLabel noTab = new JLabel(tr("filter.noFile"), SwingConstants.CENTER);
     private LogTab shown;
     private Component center;
 
-    FilterPane(MainFrame owner) {
+    /** @param saveKey the shortcut that saves the filter in use */
+    FilterPane(MainFrame owner, KeyStroke saveKey) {
         super(new BorderLayout());
         this.owner = owner;
-        query = new QueryBar(owner.settings().filterQueryHistory, tr("filter.placeholder"), invert);
+        query = QueryBar.withSavedFilters(owner.settings().savedFilters, tr("filter.placeholder"), invert,
+                tr("filters.none"));
+        saved = new SavedFilters(owner.settings().savedFilters, query, this, saveKey);
+        saved.beforeUse(() -> owner.setFilterVisible(true));
         noTab.setForeground(UIManager.getColor("Label.disabledForeground"));
 
         JPanel bar = new JPanel();
@@ -50,6 +58,8 @@ final class FilterPane extends JPanel {
         query.addTo(bar, tr("filter.label") + " ");
         bar.add(Box.createHorizontalStrut(6));
         bar.add(invert);
+        bar.add(Box.createHorizontalStrut(4));
+        bar.add(saved.star);
         bar.add(Box.createHorizontalStrut(10));
         bar.add(query.error);
         bar.add(status);
@@ -63,9 +73,11 @@ final class FilterPane extends JPanel {
         add(bar, BorderLayout.NORTH);
         setCenter(noTab);
 
-        query.onChange(this::apply);
-        query.bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "remember", () -> {
-            query.remember();
+        query.onChange(() -> {
+            apply();
+            saved.update();
+        });
+        query.bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "toResults", () -> {
             if (shown != null) {
                 shown.results().view().requestFocusInWindow();
             }
@@ -75,7 +87,6 @@ final class FilterPane extends JPanel {
                 shown.results().view().requestFocusInWindow();
             }
         });
-        query.rememberWhenLeaving(bar);
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "hide");
         getActionMap().put("hide", new AbstractAction() {
             @Override
@@ -114,9 +125,18 @@ final class FilterPane extends JPanel {
         query.focus();
     }
 
-    /** Puts the query into the history: it has been used, and the pane closes or Tailor exits. */
-    void rememberQuery() {
-        query.remember();
+    SavedFilters savedFilters() {
+        return saved;
+    }
+
+    /**
+     * Filters for the literal {@code text}, e.g. a selection: as Text, or quoted in a Regex query;
+     * not inverted.
+     */
+    void filterFor(String text) {
+        boolean regex = query.mode.getSelectedItem() == Query.Mode.REGEX;
+        query.use(new QueryEntry(regex ? Pattern.quote(text) : text, regex ? Query.Mode.REGEX : Query.Mode.TEXT,
+                query.matchCase.isSelected(), false));
     }
 
     boolean hasFocus(Component c) {
@@ -150,7 +170,6 @@ final class FilterPane extends JPanel {
         invert.setSelected(s.invert);
         query.setText(s.text);
         query.query(); // compile now rather than after the debounce delay
-        query.remember(); // used in the last session; versions before 0.3 kept it only on Enter
     }
 
     void store(FilterState s) {

@@ -167,6 +167,33 @@ final class Icons {
         });
     }
 
+    /** A star: empty for a filter that can be saved, filled for a saved one. */
+    static Icon star(boolean filled) {
+        return new ToolIcon(true, (g, p) -> {
+            Path2D star = new Path2D.Double();
+            for (int k = 0; k < 10; k++) {
+                double a = Math.toRadians(-90 + k * 36);
+                double r = k % 2 == 0 ? 7 : 2.9;
+                double x = 8 + r * Math.cos(a);
+                double y = 8.6 + r * Math.sin(a);
+                if (k == 0) {
+                    star.moveTo(x, y);
+                } else {
+                    star.lineTo(x, y);
+                }
+            }
+            star.closePath();
+            if (filled) {
+                g.setColor(p.yellow());
+                g.fill(star);
+                g.setColor(p.yellowDark());
+            } else {
+                g.setColor(p.glyph());
+            }
+            g.draw(star);
+        });
+    }
+
     /** A highlighter pen marking a line. */
     static Icon rules() {
         return new ToolIcon(false, (g, p) -> {

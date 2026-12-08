@@ -29,7 +29,7 @@ final class FindBar extends JPanel {
     private final JCheckBox highlightAll = new JCheckBox(tr("find.highlightAll"), true);
 
     FindBar(MainFrame owner) {
-        query = new QueryBar(owner.settings().findQueryHistory, tr("find.placeholder"), null);
+        query = QueryBar.withHistory(owner.settings().findQueryHistory, tr("find.placeholder"));
         setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
         setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, UIManager.getColor("Separator.foreground")),

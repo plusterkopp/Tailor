@@ -52,8 +52,9 @@ class SettingsStoreTest {
         s.fileSets.add(new FileSet("App", List.of(e)));
         s.session.add(e);
         s.findQueryHistory.add(new QueryEntry("needle", Query.Mode.TEXT, true, false));
-        s.filterQueryHistory.add(new QueryEntry("^\\d+ ERROR", Query.Mode.REGEX, false, true));
-        s.filterQueryHistory.add(new QueryEntry("error -heartbeat", Query.Mode.SIMPLE, false, false));
+        SavedFilter errors = new SavedFilter("Errors", new QueryEntry("^\\d+ ERROR", Query.Mode.REGEX, false, true));
+        SavedFilter unnamed = new SavedFilter(new QueryEntry("error -heartbeat", Query.Mode.SIMPLE, false, false));
+        s.savedFilters.addAll(List.of(errors, unnamed));
 
         SettingsStore store = new SettingsStore(dir.resolve("sub/settings.json"));
         store.save(s);
@@ -81,8 +82,7 @@ class SettingsStoreTest {
         assertEquals(false, t.find.highlightAll);
         assertEquals(List.of(42L), t.session.getFirst().getState().bookmarks);
         assertEquals(List.of(new QueryEntry("needle", Query.Mode.TEXT, true, false)), t.findQueryHistory);
-        assertEquals(List.of(new QueryEntry("^\\d+ ERROR", Query.Mode.REGEX, false, true),
-                new QueryEntry("error -heartbeat", Query.Mode.SIMPLE, false, false)), t.filterQueryHistory);
+        assertEquals(List.of(errors, unnamed), t.savedFilters);
         assertTrue(t.findProfile(HighlightProfile.DEFAULT_NAME).isPresent());
     }
 
@@ -93,7 +93,7 @@ class SettingsStoreTest {
         Files.writeString(store.file(), """
                 {
                   "findHistory": ["needle", "", "haystack", "needle"],
-                  "filterHistory": ["(ERROR|FATAL) .*", "timeout -heartbeat"],
+                  "filterHistory": ["(ERROR|FATAL) .*", "timeout -heartbeat", " "],
                   "filter": {"text": "(ERROR|FATAL) .*", "mode": "REGEX", "matchCase": true, "invert": true},
                   "find": {"text": "needle", "mode": "TEXT", "matchCase": false}
                 }
@@ -102,8 +102,9 @@ class SettingsStoreTest {
         // with the syntax and match case selected last: what 0.2.1 used them with when picked
         assertEquals(List.of(new QueryEntry("needle", Query.Mode.TEXT, false, false),
                 new QueryEntry("haystack", Query.Mode.TEXT, false, false)), s.findQueryHistory);
-        assertEquals(List.of(new QueryEntry("(ERROR|FATAL) .*", Query.Mode.REGEX, true, false),
-                new QueryEntry("timeout -heartbeat", Query.Mode.REGEX, true, false)), s.filterQueryHistory);
+        // filters used then are saved filters now, so that none is lost
+        assertEquals(List.of(new SavedFilter(new QueryEntry("(ERROR|FATAL) .*", Query.Mode.REGEX, true, false)),
+                new SavedFilter(new QueryEntry("timeout -heartbeat", Query.Mode.REGEX, true, false))), s.savedFilters);
         assertNull(s.findHistory);
         assertNull(s.filterHistory);
         assertEquals("(ERROR|FATAL) .*", s.filter.text);
@@ -116,14 +117,37 @@ class SettingsStoreTest {
         assertFalse(json.contains("\"filterHistory\""), json);
         Settings t = store.load();
         assertEquals(s.findQueryHistory, t.findQueryHistory);
-        assertEquals(s.filterQueryHistory, t.filterQueryHistory);
+        assertEquals(s.savedFilters, t.savedFilters);
+    }
+
+    @Test
+    void takesOverTheFilterHistoryOfDevelopmentBuilds() throws IOException {
+        // the development builds of 0.3 kept every filter used, with syntax and options
+        SettingsStore store = new SettingsStore(dir.resolve("settings.json"));
+        Files.writeString(store.file(), """
+                {
+                  "savedFilters": [{"name": "Mine", "query": {"text": "a", "mode": "TEXT"}}],
+                  "filterQueryHistory": [
+                    {"text": "b", "mode": "REGEX", "matchCase": true, "invert": true},
+                    {"text": "a", "mode": "TEXT"}
+                  ]
+                }
+                """);
+        Settings s = store.load();
+        assertEquals(List.of(new SavedFilter("Mine", new QueryEntry("a", Query.Mode.TEXT, false, false)),
+                new SavedFilter(new QueryEntry("b", Query.Mode.REGEX, true, true))), s.savedFilters);
+        assertNull(s.filterQueryHistory);
+        store.save(s);
+        String json = Files.readString(store.file());
+        assertFalse(json.contains("\"filterQueryHistory\""), json);
+        assertEquals(s.savedFilters, store.load().savedFilters);
     }
 
     @Test
     void repairsTheQueryHistory() throws IOException {
         SettingsStore store = new SettingsStore(dir.resolve("settings.json"));
         Files.writeString(store.file(), """
-                {"filterQueryHistory": [
+                {"findQueryHistory": [
                   {"text": "a"},
                   {"text": "b", "mode": "FUZZY", "matchCase": true},
                   {"text": "  ", "mode": "TEXT"},
@@ -131,14 +155,23 @@ class SettingsStoreTest {
                   null,
                   {"text": "a", "mode": "SIMPLE"},
                   {"text": "a", "mode": "REGEX"}
+                ],
+                "savedFilters": [
+                  {"name": " ", "query": {"text": "x"}},
+                  {"name": "no query"},
+                  null,
+                  {"name": "blank", "query": {"text": "  "}},
+                  {"name": "the same query", "query": {"text": "x", "mode": "SIMPLE"}},
+                  {"query": {"text": "y", "mode": "FUZZY"}}
                 ]}
                 """);
         Settings s = store.load();
         // a syntax unknown to this version becomes Simple; empty and repeated entries go
         assertEquals(List.of(new QueryEntry("a", Query.Mode.SIMPLE, false, false),
                 new QueryEntry("b", Query.Mode.SIMPLE, true, false),
-                new QueryEntry("a", Query.Mode.REGEX, false, false)), s.filterQueryHistory);
-        assertEquals(List.of(), s.findQueryHistory);
+                new QueryEntry("a", Query.Mode.REGEX, false, false)), s.findQueryHistory);
+        assertEquals(List.of(new SavedFilter(new QueryEntry("x", Query.Mode.SIMPLE, false, false)),
+                new SavedFilter(new QueryEntry("y", Query.Mode.SIMPLE, false, false))), s.savedFilters);
 
         Settings many = new Settings();
         List<QueryEntry> list = many.findQueryHistory;
@@ -154,23 +187,42 @@ class SettingsStoreTest {
     void importsTheHistoryInFront() {
         Settings into = new Settings().normalize();
         QueryEntry mine = new QueryEntry("mine", Query.Mode.SIMPLE, false, false);
-        QueryEntry both = new QueryEntry("error", Query.Mode.REGEX, true, true);
-        into.filterQueryHistory.addAll(List.of(mine, both));
+        QueryEntry both = new QueryEntry("error", Query.Mode.REGEX, true, false);
+        into.findQueryHistory.addAll(List.of(mine, both));
         Settings from = new Settings().normalize();
         QueryEntry theirs = new QueryEntry("theirs", Query.Mode.TEXT, false, false);
         QueryEntry other = new QueryEntry("error", Query.Mode.SIMPLE, false, false);
-        from.filterQueryHistory.addAll(List.of(theirs, both, other));
-        from.findQueryHistory.add(theirs);
+        from.findQueryHistory.addAll(List.of(theirs, both, other));
 
-        SettingsStore.merge(from, into, false, false, false, false);
-        assertEquals(List.of(mine, both), into.filterQueryHistory);
+        SettingsStore.merge(from, into, false, false, false, false, false);
+        assertEquals(List.of(mine, both), into.findQueryHistory);
 
-        List<QueryEntry> held = into.filterQueryHistory;
-        SettingsStore.merge(from, into, false, false, false, true);
+        List<QueryEntry> held = into.findQueryHistory;
+        SettingsStore.merge(from, into, false, false, false, false, true);
         // same text with other options is another query
-        assertEquals(List.of(theirs, both, other, mine), into.filterQueryHistory);
-        assertEquals(List.of(theirs), into.findQueryHistory);
-        assertSame(held, into.filterQueryHistory, "the filter pane holds the list");
+        assertEquals(List.of(theirs, both, other, mine), into.findQueryHistory);
+        assertSame(held, into.findQueryHistory, "the find bar holds the list");
+    }
+
+    @Test
+    void importsSavedFiltersByTheirQuery() {
+        QueryEntry a = new QueryEntry("a", Query.Mode.TEXT, false, false);
+        QueryEntry b = new QueryEntry("b", Query.Mode.REGEX, true, true);
+        QueryEntry c = new QueryEntry("c", Query.Mode.SIMPLE, false, false);
+        Settings into = new Settings().normalize();
+        into.savedFilters.addAll(List.of(new SavedFilter("Mine", a), new SavedFilter(b)));
+        Settings from = new Settings().normalize();
+        from.savedFilters.addAll(List.of(new SavedFilter(a), new SavedFilter("Theirs", b), new SavedFilter("New", c)));
+        List<SavedFilter> held = into.savedFilters;
+
+        SettingsStore.merge(from, into, true, true, false, true, true);
+        assertEquals(List.of(new SavedFilter("Mine", a), new SavedFilter(b)), into.savedFilters, "not asked for");
+
+        SettingsStore.merge(from, into, false, false, true, false, false);
+        // the same query is the same filter: an imported name replaces the name, none keeps it
+        assertEquals(List.of(new SavedFilter("Mine", a), new SavedFilter("Theirs", b), new SavedFilter("New", c)),
+                into.savedFilters);
+        assertSame(held, into.savedFilters, "the filter pane holds the list");
     }
 
     private static List<String> defaultPatterns(Settings s) {
@@ -212,7 +264,7 @@ class SettingsStoreTest {
         from.profiles.add(new HighlightProfile("Extra", List.of()));
         from.lineGap = 9;
 
-        SettingsStore.merge(from, into, true, true, false, false);
+        SettingsStore.merge(from, into, true, true, false, false, false);
         assertEquals(2, into.fileSets.size());
         assertEquals("/new", into.fileSets.stream().filter(f -> f.getName().equals("A")).findFirst()
                 .orElseThrow().getFiles().getFirst().getPath());
@@ -221,7 +273,7 @@ class SettingsStoreTest {
                 .count());
         assertEquals(3, into.lineGap);
 
-        SettingsStore.merge(from, into, false, false, true, false);
+        SettingsStore.merge(from, into, false, false, false, true, false);
         assertEquals(9, into.lineGap);
     }
 

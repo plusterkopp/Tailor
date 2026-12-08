@@ -9,6 +9,7 @@ import de.pkmd.tailor.io.FilePoller;
 import de.pkmd.tailor.io.LogFile;
 import de.pkmd.tailor.settings.FileEntry;
 import de.pkmd.tailor.settings.FileSet;
+import de.pkmd.tailor.settings.SavedFilter;
 import de.pkmd.tailor.settings.Settings;
 import de.pkmd.tailor.settings.SettingsStore;
 
@@ -81,6 +82,9 @@ public final class MainFrame extends JFrame {
     private static final KeyStroke SELECT_ALL = KeyStroke.getKeyStroke(KeyEvent.VK_A, MENU);
     private static final KeyStroke FIND = KeyStroke.getKeyStroke(KeyEvent.VK_F, MENU);
     private static final KeyStroke TOGGLE_BOOKMARK = KeyStroke.getKeyStroke(KeyEvent.VK_F2, MENU);
+    private static final KeyStroke SAVE_FILTER = KeyStroke.getKeyStroke(KeyEvent.VK_S, MENU);
+    /** Most saved filters the Filters menu lists; the dialog has them all. */
+    private static final int MAX_FILTERS_IN_MENU = 20;
     private static final List<String> COMMON_CHARSETS = List.of("UTF-8", "ISO-8859-1", "ISO-8859-15",
             "windows-1252", "UTF-16LE", "UTF-16BE", "US-ASCII");
 
@@ -108,6 +112,7 @@ public final class MainFrame extends JFrame {
     private final Timer autosaveTimer = new Timer(30_000, e -> autosave());
     private final JToggleButton filterButton = new JToggleButton(tr("toolbar.filter"), Icons.filter());
     private final JCheckBoxMenuItem filterItem = new JCheckBoxMenuItem();
+    private final JMenu filtersMenu = new JMenu(tr("menu.filters"));
     private final FilterPane filterPane;
     private final FindBar findBar;
     /** Tabs with the find bar below; the top of the split when the filter pane is shown. */
@@ -154,8 +159,13 @@ public final class MainFrame extends JFrame {
         status.add(statusLeft, BorderLayout.CENTER);
         status.add(statusRight, BorderLayout.EAST);
 
-        filterPane = new FilterPane(this);
+        filterPane = new FilterPane(this, SAVE_FILTER);
         filterPane.restore(settings.filter);
+        filterPane.savedFilters().onManage(this::manageFilters);
+        filterPane.savedFilters().onChange(() -> {
+            buildFiltersMenu();
+            saveSettings();
+        });
         findBar = new FindBar(this);
         findBar.restore(settings.find);
         findBar.setVisible(false);
@@ -373,10 +383,7 @@ public final class MainFrame extends JFrame {
     }
 
     private void exit() {
-        // queries in use go into their history
-        if (filterVisible) {
-            filterPane.rememberQuery();
-        }
+        // the find query in use goes into the history
         if (findBar.isVisible()) {
             findBar.queryBar().remember();
         }
@@ -667,7 +674,6 @@ public final class MainFrame extends JFrame {
             });
         } else {
             settings.filter.divider = split.getDividerLocation();
-            filterPane.rememberQuery();
             filterPane.show(null);
             c.remove(split);
             split.setTopComponent(null);
@@ -900,6 +906,10 @@ public final class MainFrame extends JFrame {
         });
         mb.add(hl);
 
+        filtersMenu.setMnemonic('I');
+        onShow(filtersMenu, this::buildFiltersMenu);
+        mb.add(filtersMenu);
+
         JMenu sets = new JMenu(tr("action.fileSets"));
         sets.setMnemonic('S');
         onShow(sets, () -> {
@@ -1070,6 +1080,9 @@ public final class MainFrame extends JFrame {
         m.add(item(tr("menu.selectAll"), SELECT_ALL, v::selectAll));
         m.addSeparator();
         m.add(item(tr("action.find"), FIND, () -> find(v)));
+        JMenuItem filter = item(tr("menu.filterSelection"), () -> filterBySelection(v));
+        filter.setEnabled(oneLineSelection(v) != null);
+        m.add(filter);
         m.add(item(tr("menu.ruleFromSelection"), () -> ruleFromSelection(v)));
         if (v.isBookmarksEnabled()) {
             m.addSeparator();
@@ -1096,6 +1109,58 @@ public final class MainFrame extends JFrame {
     /** Opens the find bar, with the selection of {@code v} to find if it is on one line. */
     private void find(LogView v) {
         showFind(oneLineSelection(v));
+    }
+
+    /** Shows the lines with the selection of {@code v} in the filter pane, if it is on one line. */
+    private void filterBySelection(LogView v) {
+        String sel = oneLineSelection(v);
+        if (sel != null && !sel.isEmpty() && sel.indexOf('\n') < 0 && sel.indexOf('\r') < 0) {
+            setFilterVisible(true);
+            filterPane.filterFor(sel);
+        }
+    }
+
+    /**
+     * Fills the Filters menu: the saved filters, the first nine with Alt+1 … Alt+9, the one in use
+     * marked, then saving the filter in use and the dialog for all of them. Built again whenever
+     * they change, so that the shortcuts always use the filters as they are.
+     */
+    private void buildFiltersMenu() {
+        JMenu menu = filtersMenu;
+        menu.removeAll();
+        SavedFilters saved = filterPane.savedFilters();
+        List<SavedFilter> list = settings.savedFilters;
+        int current = filterVisible ? saved.current() : -1;
+        ButtonGroup g = new ButtonGroup();
+        for (int i = 0; i < Math.min(list.size(), MAX_FILTERS_IN_MENU); i++) {
+            int index = i;
+            SavedFilter f = list.get(i);
+            KeyStroke ks = i < 9 ? KeyStroke.getKeyStroke(KeyEvent.VK_1 + i, InputEvent.ALT_DOWN_MASK) : null;
+            JRadioButtonMenuItem it = new JRadioButtonMenuItem();
+            it.putClientProperty("html.disable", Boolean.TRUE); // a name or query is text, never markup
+            it.setAction(action(SavedFilters.abbreviate(f.label()), ks, () -> saved.use(index)));
+            it.setSelected(i == current);
+            it.setToolTipText(f.name() != null ? SavedFilters.abbreviate(f.query().text()) + "  ·  "
+                    + QueryBar.describe(f.query()) : QueryBar.describe(f.query()));
+            g.add(it);
+            menu.add(it);
+        }
+        if (list.size() > MAX_FILTERS_IN_MENU) {
+            menu.add(item(tr("menu.moreFilters", list.size() - MAX_FILTERS_IN_MENU), this::manageFilters));
+        }
+        if (list.isEmpty()) {
+            JMenuItem none = new JMenuItem(tr("menu.noSavedFilters"));
+            none.setEnabled(false);
+            menu.add(none);
+        }
+        menu.addSeparator();
+        menu.add(new JMenuItem(saved.saveAction));
+        menu.add(item(tr("menu.manageFilters"), this::manageFilters));
+    }
+
+    /** Opens the dialog to name, edit, order and delete the saved filters. */
+    private void manageFilters() {
+        SavedFiltersDialog.show(this, filterPane.savedFilters(), settings.savedFilters);
     }
 
     /** The selected text of {@code v} if it is on one line, else null. */
@@ -1366,15 +1431,18 @@ public final class MainFrame extends JFrame {
         }
         javax.swing.JCheckBox profiles = new javax.swing.JCheckBox(tr("import.profiles", in.profiles.size()), true);
         javax.swing.JCheckBox sets = new javax.swing.JCheckBox(tr("import.fileSets", in.fileSets.size()), true);
+        javax.swing.JCheckBox filters = new javax.swing.JCheckBox(tr("import.savedFilters", in.savedFilters.size()),
+                true);
         javax.swing.JCheckBox general = new javax.swing.JCheckBox(tr("import.general"), false);
         javax.swing.JCheckBox history = new javax.swing.JCheckBox(tr("import.history"), false);
-        Object[] message = {tr("import.from", source.getFileName()), profiles, sets, general, history};
+        Object[] message = {tr("import.from", source.getFileName()), profiles, sets, filters, general, history};
         if (JOptionPane.showConfirmDialog(this, message, tr("import.title"), JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
             return;
         }
-        SettingsStore.merge(in, settings, profiles.isSelected(), sets.isSelected(), general.isSelected(),
-                history.isSelected());
+        SettingsStore.merge(in, settings, profiles.isSelected(), sets.isSelected(), filters.isSelected(),
+                general.isSelected(), history.isSelected());
+        filterPane.savedFilters().changed();
         if (general.isSelected()) {
             applyTheme();
         } else {

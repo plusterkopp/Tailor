@@ -3,22 +3,26 @@ package de.pkmd.tailor.ui;
 import com.formdev.flatlaf.util.UIScale;
 import de.pkmd.tailor.highlight.Query;
 import de.pkmd.tailor.settings.QueryEntry;
+import de.pkmd.tailor.settings.SavedFilter;
 import de.pkmd.tailor.settings.Settings;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.Action;
 import javax.swing.JCheckBox;
+import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import javax.swing.ListCellRenderer;
 import javax.swing.SwingUtilities;
-import javax.swing.plaf.basic.ComboPopup;
 import java.awt.Component;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.image.BufferedImage;
@@ -38,12 +42,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class QueryBarTest {
 
     private static final QueryEntry REGEX = new QueryEntry("^\\d+ (ERROR|FATAL)", Query.Mode.REGEX, true, false);
-    private static final QueryEntry INVERTED = new QueryEntry("heartbeat", Query.Mode.TEXT, false, true);
+    private static final QueryEntry TEXT = new QueryEntry("heartbeat", Query.Mode.TEXT, false, false);
     private static final QueryEntry SIMPLE = new QueryEntry("timeout -retry", Query.Mode.SIMPLE, false, false);
+    private static final QueryEntry INVERTED = new QueryEntry("heartbeat", Query.Mode.TEXT, false, true);
 
     private final List<QueryEntry> history = new ArrayList<>();
-    private JCheckBox invert;
+    private final List<SavedFilter> saved = new ArrayList<>();
+    /** The find bar's: its list is the history of the queries used. */
     private QueryBar bar;
+    /** The filter's: its list holds the saved filters. */
+    private QueryBar filter;
+    private JCheckBox invert;
     private JPanel panel;
     private int changes;
 
@@ -51,12 +60,15 @@ class QueryBarTest {
     void setUp() throws Throwable {
         edt(() -> {
             Themes.apply("Light");
-            invert = new JCheckBox("Invert");
-            bar = new QueryBar(history, "Filter", invert);
+            bar = QueryBar.withHistory(history, "Find");
             bar.onChange(() -> changes++);
             panel = new JPanel();
-            bar.addTo(panel, "Filter:");
-            panel.add(invert);
+            bar.addTo(panel, "Find:");
+            invert = new JCheckBox("Invert");
+            filter = QueryBar.withSavedFilters(saved, "Filter", invert, "None saved yet");
+            JPanel filterPanel = new JPanel();
+            filter.addTo(filterPanel, "Filter:");
+            filterPanel.add(invert);
         });
     }
 
@@ -69,7 +81,7 @@ class QueryBarTest {
      * Runs {@code r} on the event dispatch thread, where Swing wants to be used: resizing the list,
      * for one, posts events that are handled there, with the same renderer.
      */
-    private static void edt(Runnable r) throws Throwable {
+    static void edt(Runnable r) throws Throwable {
         try {
             SwingUtilities.invokeAndWait(r);
         } catch (InvocationTargetException e) {
@@ -77,31 +89,40 @@ class QueryBarTest {
         }
     }
 
-    private void type(String text, Query.Mode mode, boolean matchCase, boolean inverted) {
+    private void type(String text, Query.Mode mode, boolean matchCase) {
         bar.mode.setSelectedItem(mode);
         bar.matchCase.setSelected(matchCase);
-        invert.setSelected(inverted);
         bar.setText(text);
     }
 
     private void type(QueryEntry e) {
-        type(e.text(), e.mode(), e.matchCase(), e.invert());
+        type(e.text(), e.mode(), e.matchCase());
     }
 
-    /** What the bar holds now, as an entry of the history would. */
+    /** What {@code b} holds now, as an entry of its list would. */
+    static QueryEntry shown(QueryBar b) {
+        return new QueryEntry(b.field.getText(), (Query.Mode) b.mode.getSelectedItem(), b.matchCase.isSelected(),
+                b.invert != null && b.invert.isSelected());
+    }
+
     private QueryEntry shown() {
-        return new QueryEntry(bar.field.getText(), (Query.Mode) bar.mode.getSelectedItem(),
-                bar.matchCase.isSelected(), invert.isSelected());
+        return shown(bar);
+    }
+
+    @SuppressWarnings("unchecked")
+    static JList<Object> list(QueryBar b) {
+        JList<Object> list = ((QueryBar.EntryComboUI) b.combo.getUI()).list();
+        assertNotNull(list);
+        return list;
     }
 
     /**
-     * Clicks entry {@code index} in the history list: the list's own mouse listeners, among them
-     * that of BasicComboPopup, get the release. Dispatching the event would ask the toolkit for
-     * the menu shortcut key, which fails without a screen.
+     * Clicks entry {@code index} in the list of {@code b}: the list's own mouse listeners, among
+     * them that of BasicComboPopup, get the release. Dispatching the event would ask the toolkit
+     * for the menu shortcut key, which fails without a screen.
      */
-    private void click(int index) {
-        ComboPopup popup = (ComboPopup) bar.combo.getUI().getAccessibleChild(bar.combo, 0);
-        JList<Object> list = popup.getList();
+    static void click(QueryBar b, int index) {
+        JList<Object> list = list(b);
         list.setSelectedIndex(index);
         MouseEvent release = new MouseEvent(list, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(),
                 InputEvent.BUTTON1_DOWN_MASK, 5, 5, 1, false, MouseEvent.BUTTON1);
@@ -110,27 +131,52 @@ class QueryBarTest {
         }
     }
 
+    private void click(int index) {
+        click(bar, index);
+    }
+
+    /** Clicks entry {@code index} in the list of {@code b} with the right button: press, then release. */
+    static void rightClick(QueryBar b, int index) {
+        JList<Object> list = list(b);
+        list.setSize(400, 300);
+        Rectangle r = list.getCellBounds(index, index);
+        for (int id : new int[] {MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED}) {
+            // the popup trigger is the press on Linux and macOS, the release on Windows
+            MouseEvent e = new MouseEvent(list, id, System.currentTimeMillis(), InputEvent.BUTTON3_DOWN_MASK,
+                    r.x + 5, r.y + 3, 1, id == MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON3);
+            for (MouseListener l : list.getMouseListeners()) {
+                if (id == MouseEvent.MOUSE_PRESSED) {
+                    l.mousePressed(e);
+                } else {
+                    l.mouseReleased(e);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ find history
+
     @Test
     void remembersTheQueryWithItsSyntaxAndOptions() throws Throwable {
         edt(() -> {
             type(REGEX);
             bar.remember();
-            type(INVERTED);
+            type(TEXT);
             bar.remember();
-            assertEquals(List.of(INVERTED, REGEX), history);
+            assertEquals(List.of(TEXT, REGEX), history);
         });
     }
 
     @Test
     void theSameTextWithOtherOptionsIsAnotherQuery() throws Throwable {
         edt(() -> {
-            type("error", Query.Mode.SIMPLE, false, false);
+            type("error", Query.Mode.SIMPLE, false);
             bar.remember();
-            type("error", Query.Mode.REGEX, false, false);
+            type("error", Query.Mode.REGEX, false);
             bar.remember();
-            type("error", Query.Mode.REGEX, true, false);
+            type("error", Query.Mode.REGEX, true);
             bar.remember();
-            type("error", Query.Mode.SIMPLE, false, false);
+            type("error", Query.Mode.SIMPLE, false);
             bar.remember();
             assertEquals(List.of(new QueryEntry("error", Query.Mode.SIMPLE, false, false),
                     new QueryEntry("error", Query.Mode.REGEX, true, false),
@@ -141,11 +187,11 @@ class QueryBarTest {
     @Test
     void leavesOutEmptyAndInvalidQueries() throws Throwable {
         edt(() -> {
-            type("", Query.Mode.SIMPLE, false, false);
+            type("", Query.Mode.SIMPLE, false);
             bar.remember();
-            type("   ", Query.Mode.TEXT, false, false);
+            type("   ", Query.Mode.TEXT, false);
             bar.remember();
-            type("(ERROR|WARN", Query.Mode.REGEX, false, false);
+            type("(ERROR|WARN", Query.Mode.REGEX, false);
             bar.remember();
             assertEquals(List.of(), history);
             assertNull(bar.query());
@@ -156,7 +202,7 @@ class QueryBarTest {
     void keepsTheMostRecentQueries() throws Throwable {
         edt(() -> {
             for (int i = 0; i < Settings.MAX_QUERY_HISTORY + 10; i++) {
-                type("query " + i, Query.Mode.SIMPLE, false, false);
+                type("query " + i, Query.Mode.SIMPLE, false);
                 bar.remember();
             }
             assertEquals(Settings.MAX_QUERY_HISTORY, history.size());
@@ -168,8 +214,8 @@ class QueryBarTest {
     @Test
     void pickingAnEntryWithTheKeysRestoresItExactly() throws Throwable {
         edt(() -> {
-            history.addAll(List.of(SIMPLE, REGEX, INVERTED));
-            type("something else", Query.Mode.SIMPLE, false, false);
+            history.addAll(List.of(SIMPLE, REGEX, TEXT));
+            type("something else", Query.Mode.SIMPLE, false);
             bar.query();
 
             bar.combo.setSelectedIndex(1);
@@ -180,15 +226,15 @@ class QueryBarTest {
             assertFalse(q.matches("42 fatal disk gone"), "match case is restored");
 
             bar.combo.setSelectedIndex(2);
-            assertEquals(INVERTED, shown());
-            assertEquals(List.of(SIMPLE, REGEX, INVERTED), history, "picking alone does not reorder the list");
+            assertEquals(TEXT, shown());
+            assertEquals(List.of(SIMPLE, REGEX, TEXT), history, "picking alone does not reorder the list");
         });
     }
 
     @Test
     void pickingAnEntryWithTheMouseRestoresItExactly() throws Throwable {
         edt(() -> {
-            history.addAll(List.of(SIMPLE, REGEX, INVERTED));
+            history.addAll(List.of(SIMPLE, REGEX, TEXT));
             click(1);
             assertEquals(REGEX, shown());
             assertEquals(1, bar.combo.getSelectedIndex(), "the list marks the query shown");
@@ -204,7 +250,7 @@ class QueryBarTest {
             click(1);
             assertEquals(REGEX, shown());
             click(2);
-            assertEquals(INVERTED, shown());
+            assertEquals(TEXT, shown());
         });
     }
 
@@ -239,10 +285,10 @@ class QueryBarTest {
             assertEquals(List.of(SIMPLE, REGEX), history);
 
             // an import adds to the history, then the list opens
-            history.addFirst(INVERTED);
+            history.addFirst(TEXT);
             bar.combo.firePopupMenuWillBecomeVisible();
             assertEquals(typed, shown());
-            assertEquals(List.of(typed, INVERTED, SIMPLE, REGEX), history, "picking another one would lose it");
+            assertEquals(List.of(typed, TEXT, SIMPLE, REGEX), history, "picking another one would lose it");
             assertEquals(4, bar.combo.getItemCount());
 
             bar.mode.setSelectedItem(Query.Mode.REGEX);
@@ -260,7 +306,7 @@ class QueryBarTest {
             type(SIMPLE);
             bar.focusMovedTo(bar.field, panel);
             bar.focusMovedTo(bar.mode, panel);
-            bar.focusMovedTo(invert, panel);
+            bar.focusMovedTo(bar.matchCase, panel);
             assertEquals(List.of(), history, "moving between its controls is still entering the query");
 
             bar.focusMovedTo(results, panel);
@@ -307,9 +353,8 @@ class QueryBarTest {
             QueryEntry wide = new QueryEntry("^\\d{4}-\\d\\d-\\d\\d .*(ERROR|FATAL) .*Connection(Refused|Reset)Exception",
                     Query.Mode.REGEX, true, false);
             history.addAll(List.of(SIMPLE, wide));
-            ComboPopup popup = (ComboPopup) bar.combo.getUI().getAccessibleChild(bar.combo, 0);
-            JList<Object> list = popup.getList();
-            int width = ((QueryBar.HistoryComboUI) bar.combo.getUI()).listWidth();
+            JList<Object> list = list(bar);
+            int width = ((QueryBar.EntryComboUI) bar.combo.getUI()).listWidth();
             assertTrue(width > bar.combo.getPreferredSize().width + 100, "wider than the field, for syntax and options");
             list.setSize(width, 200);
             assertNull(tooltip(list, 1), "shown whole");
@@ -318,8 +363,8 @@ class QueryBarTest {
             assertNull(tooltip(list, 0));
 
             history.add(new QueryEntry("x".repeat(500), Query.Mode.TEXT, false, false));
-            assertEquals(UIScale.scale(QueryBar.HistoryComboUI.MAX_LIST_WIDTH),
-                    ((QueryBar.HistoryComboUI) bar.combo.getUI()).listWidth());
+            assertEquals(UIScale.scale(QueryBar.EntryComboUI.MAX_LIST_WIDTH),
+                    ((QueryBar.EntryComboUI) bar.combo.getUI()).listWidth());
             list.setSize(400, 200);
             @SuppressWarnings("unchecked")
             ListCellRenderer<Object> renderer = (ListCellRenderer<Object>) bar.combo.getRenderer();
@@ -327,11 +372,130 @@ class QueryBarTest {
             int textOnly = plain.getPreferredSize().width;
             Component row = renderer.getListCellRendererComponent(list, REGEX, 1, true, false);
             assertTrue(row.getPreferredSize().width > textOnly + 20, "room for the options at the right");
-            row.setSize(400, row.getPreferredSize().height);
-            BufferedImage img = new BufferedImage(400, row.getHeight(), BufferedImage.TYPE_INT_RGB);
-            Graphics2D g = img.createGraphics();
-            row.paint(g);
-            g.dispose();
+            paint(row, 400);
+        });
+    }
+
+    private static void paint(Component row, int width) {
+        row.setSize(width, row.getPreferredSize().height);
+        BufferedImage img = new BufferedImage(width, row.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        row.paint(g);
+        g.dispose();
+    }
+
+    // ------------------------------------------------------------------ saved filters
+
+    @Test
+    void theFilterListHoldsOnlyWhatWasSaved() throws Throwable {
+        edt(() -> {
+            invert.setSelected(true);
+            filter.setText("timeout");
+            assertNotNull(filter.query());
+            filter.remember();
+            filter.combo.firePopupMenuWillBecomeVisible();
+            filter.focusMovedTo(new JPanel(), new JPanel());
+            assertEquals(List.of(), saved, "used is not saved");
+
+            // an empty list says how to save one; picking that leaves the query as it is
+            assertEquals(1, filter.combo.getItemCount());
+            assertEquals(new QueryBar.Empty("None saved yet"), filter.combo.getItemAt(0));
+            click(filter, 0);
+            assertEquals(new QueryEntry("timeout", Query.Mode.SIMPLE, false, true), shown(filter));
+
+            saved.add(new SavedFilter(SIMPLE));
+            filter.listChanged();
+            assertEquals(1, filter.combo.getItemCount());
+            assertEquals(new SavedFilter(SIMPLE), filter.combo.getItemAt(0));
+        });
+    }
+
+    @Test
+    void pickingASavedFilterRestoresItExactly() throws Throwable {
+        edt(() -> {
+            QueryEntry errors = new QueryEntry("(ERROR|FATAL)", Query.Mode.REGEX, true, true);
+            saved.addAll(List.of(new SavedFilter("Errors", errors), new SavedFilter(SIMPLE)));
+            filter.setText("typed");
+            filter.combo.setSelectedIndex(0);
+            assertEquals(errors, shown(filter));
+            assertTrue(invert.isSelected(), "invert is part of the filter");
+            click(filter, 1);
+            assertEquals(SIMPLE, shown(filter));
+            assertFalse(invert.isSelected());
+            assertEquals(1, filter.combo.getSelectedIndex(), "the list marks the filter in use");
+            filter.use(errors);
+            assertEquals(errors, shown(filter));
+            assertEquals(0, filter.combo.getSelectedIndex());
+        });
+    }
+
+    @Test
+    void theListShowsNamesBeforeQueries() throws Throwable {
+        edt(() -> {
+            QueryEntry q = new QueryEntry("(ERROR|FATAL) .*Connection(Refused|Reset)Exception", Query.Mode.REGEX,
+                    false, true);
+            SavedFilter named = new SavedFilter("Connections", q);
+            saved.addAll(List.of(named, new SavedFilter(new QueryEntry("<html><b>bold", Query.Mode.TEXT, false, false))));
+            JList<Object> list = list(filter);
+            @SuppressWarnings("unchecked")
+            ListCellRenderer<Object> renderer = (ListCellRenderer<Object>) filter.combo.getRenderer();
+            JComponent row = (JComponent) renderer.getListCellRendererComponent(list, named, 0, false, false);
+            int withName = row.getPreferredSize().width;
+            JComponent unnamed = (JComponent) renderer.getListCellRendererComponent(list, new SavedFilter(q), 0, false,
+                    false);
+            assertTrue(withName > unnamed.getPreferredSize().width + 40, "the name, then the query");
+            row = (JComponent) renderer.getListCellRendererComponent(list, named, 0, false, false);
+            paint(row, 300);
+            assertEquals("Connections", ((javax.swing.JLabel) row).getText());
+
+            int width = ((QueryBar.EntryComboUI) filter.combo.getUI()).listWidth();
+            list.setSize(width, 200);
+            assertNull(tooltip(list, 0));
+            list.setSize(width - 60, 200);
+            assertEquals("Connections – " + q.text(), tooltip(list, 0));
+
+            JComponent markup = (JComponent) renderer.getListCellRendererComponent(list, saved.get(1), 1, false,
+                    false);
+            assertNull(markup.getClientProperty("html"), "a query is shown as text, never as markup");
+        });
+    }
+
+    @Test
+    void aRightClickOpensTheMenuOfTheEntryInsteadOfPickingIt() throws Throwable {
+        edt(() -> {
+            List<Integer> asked = new ArrayList<>();
+            filter.entryMenu(i -> {
+                asked.add(i);
+                return null;
+            });
+            rightClick(filter, 0);
+            assertEquals(List.of(), asked, "not for what an empty list shows");
+
+            saved.addAll(List.of(new SavedFilter(SIMPLE), new SavedFilter(REGEX)));
+            filter.listChanged();
+            filter.setText("typed");
+            rightClick(filter, 1);
+            assertEquals(List.of(1), asked);
+            assertEquals("typed", filter.field.getText(), "the right button does not pick");
+            click(filter, 1);
+            assertEquals(REGEX, shown(filter));
+        });
+    }
+
+    @Test
+    void deleteInTheFieldStillDeletesWhileTheListIsClosed() throws Throwable {
+        edt(() -> {
+            List<Integer> removed = new ArrayList<>();
+            KeyStroke delete = KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0);
+            filter.bindToMarkedEntry(delete, "removeEntry", removed::add);
+            saved.add(new SavedFilter(SIMPLE));
+            filter.setText("abc");
+            filter.field.setCaretPosition(1);
+            assertEquals(-1, filter.markedEntry());
+            Action a = filter.field.getActionMap().get(filter.field.getInputMap(JComponent.WHEN_FOCUSED).get(delete));
+            a.actionPerformed(new ActionEvent(filter.field, ActionEvent.ACTION_PERFORMED, ""));
+            assertEquals("ac", filter.field.getText());
+            assertEquals(List.of(), removed);
         });
     }
 }

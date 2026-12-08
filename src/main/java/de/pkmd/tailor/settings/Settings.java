@@ -5,14 +5,17 @@ import de.pkmd.tailor.highlight.HighlightProfile;
 import de.pkmd.tailor.highlight.Query;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /** All persistent preferences. Plain fields, serialized as JSON by {@link SettingsStore}. */
 public final class Settings {
 
     public static final int MAX_RECENT = 15;
-    /** Most queries kept in the find history and in the filter history. */
+    /** Most queries kept in the find history. */
     public static final int MAX_QUERY_HISTORY = 100;
     /** Upper limit of {@link #maxLineKiB}: 1 GiB. */
     public static final int MAX_LINE_KIB = 1024 * 1024;
@@ -73,15 +76,20 @@ public final class Settings {
     public List<String> recentFiles = new ArrayList<>();
     /** Find queries used, most recent first. */
     public List<QueryEntry> findQueryHistory = new ArrayList<>();
-    /** Filter queries used, most recent first. */
-    public List<QueryEntry> filterQueryHistory = new ArrayList<>();
+    /** The filters the user saved, in the user's order; a filter is saved only on request. */
+    public List<SavedFilter> savedFilters = new ArrayList<>();
     /**
      * The find history of Tailor before 0.3, texts only. Read from old settings files and
      * moved into {@link #findQueryHistory} by {@link #normalize()}; never written.
      */
     public List<String> findHistory;
-    /** The filter history of Tailor before 0.3, see {@link #findHistory}. */
+    /**
+     * The filter history of Tailor before 0.3, texts only, kept on Enter. Read from old settings
+     * files and taken over into {@link #savedFilters} by {@link #normalize()}; never written.
+     */
     public List<String> filterHistory;
+    /** The filter history of the development builds of 0.3, see {@link #filterHistory}. */
+    public List<QueryEntry> filterQueryHistory;
     public FilterState filter = new FilterState();
     public FindState find = new FindState();
 
@@ -122,9 +130,10 @@ public final class Settings {
             find = new FindState();
         }
         findQueryHistory = queryHistory(findQueryHistory, findHistory, find.mode, find.matchCase);
-        filterQueryHistory = queryHistory(filterQueryHistory, filterHistory, filter.mode, filter.matchCase);
+        savedFilters = savedFilters(savedFilters, filterQueryHistory, filterHistory, filter.mode, filter.matchCase);
         findHistory = null;
         filterHistory = null;
+        filterQueryHistory = null;
         if (!List.of("Top", "Bottom", "Left", "Right").contains(tabPlacement)) {
             tabPlacement = "Top";
         }
@@ -211,9 +220,37 @@ public final class Settings {
                 }
             }
         }
-        // the same list stays: the find bar and the filter pane hold it
+        // the same list stays: the find bar holds it
         l.clear();
         l.addAll(kept.subList(0, Math.min(kept.size(), MAX_QUERY_HISTORY)));
+        return l;
+    }
+
+    /**
+     * The saved filters repaired after loading: without empty ones, and each query once. The
+     * filter history of older versions is taken over at their end, so that no filter used there is
+     * lost: {@code used}, the history of the 0.3 development builds, with syntax and options, and
+     * {@code old}, that of 0.2 (texts only), with the syntax and match case selected last.
+     */
+    private static List<SavedFilter> savedFilters(List<SavedFilter> saved, List<QueryEntry> used, List<String> old,
+                                                  String mode, boolean matchCase) {
+        List<SavedFilter> l = saved == null ? new ArrayList<>() : saved;
+        List<SavedFilter> all = new ArrayList<>(l);
+        if (used != null) {
+            used.stream().filter(Objects::nonNull).map(SavedFilter::new).forEach(all::add);
+        }
+        if (old != null) {
+            old.stream().filter(Objects::nonNull)
+                    .map(t -> new SavedFilter(new QueryEntry(t, Query.Mode.parse(mode), matchCase, false)))
+                    .forEach(all::add);
+        }
+        Set<QueryEntry> queries = new HashSet<>();
+        List<SavedFilter> kept = all.stream()
+                .filter(f -> f != null && f.query() != null && !f.query().text().isBlank() && queries.add(f.query()))
+                .toList();
+        // the same list stays: the filter pane holds it
+        l.clear();
+        l.addAll(kept);
         return l;
     }
 

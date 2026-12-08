@@ -68,10 +68,12 @@ public final class SettingsStore {
 
     /**
      * Copies parts of imported settings. Profiles and file sets are merged by name: imported ones
-     * replace existing ones with the same name, others are added.
+     * replace existing ones with the same name, others are added. Saved filters are merged by
+     * their query: an imported one gives a saved filter with the same query its name, if it has
+     * one; the others are added at the end.
      */
-    public static void merge(Settings from, Settings into, boolean profiles, boolean fileSets, boolean general,
-                             boolean history) {
+    public static void merge(Settings from, Settings into, boolean profiles, boolean fileSets, boolean filters,
+                             boolean general, boolean history) {
         if (profiles) {
             for (HighlightProfile p : from.profiles) {
                 into.profiles.removeIf(q -> q.getName().equals(p.getName()));
@@ -82,6 +84,16 @@ public final class SettingsStore {
             for (FileSet f : from.fileSets) {
                 into.fileSets.removeIf(g -> g.getName().equals(f.getName()));
                 into.fileSets.add(f.copy());
+            }
+        }
+        if (filters) {
+            for (SavedFilter f : from.savedFilters) {
+                int i = into.savedFilters.stream().map(SavedFilter::query).toList().indexOf(f.query());
+                if (i < 0) {
+                    into.savedFilters.add(f);
+                } else if (f.name() != null) {
+                    into.savedFilters.set(i, f);
+                }
             }
         }
         if (general) {
@@ -108,9 +120,6 @@ public final class SettingsStore {
             // imported queries go in front, in their order; the same query is not kept twice
             for (QueryEntry h : from.findQueryHistory.reversed()) {
                 Settings.addToHistory(into.findQueryHistory, h, Settings.MAX_QUERY_HISTORY);
-            }
-            for (QueryEntry h : from.filterQueryHistory.reversed()) {
-                Settings.addToHistory(into.filterQueryHistory, h, Settings.MAX_QUERY_HISTORY);
             }
         }
         into.normalize();

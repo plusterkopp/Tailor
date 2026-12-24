@@ -226,6 +226,7 @@ public final class LogView extends JComponent {
      * @param reset true if line numbers changed meaning (file truncated or replaced)
      */
     public void setSource(LineSource src, boolean reset) {
+        boolean grown = !reset && src.lineCount() >= source.lineCount();
         source = src;
         if (reset) {
             invalidateLayouts();
@@ -240,7 +241,16 @@ public final class LogView extends JComponent {
         if (caret >= src.lineCount()) {
             caret = src.lineCount() - 1;
         }
-        setTop(follow ? endTop() : clamp(new Top(topLine, topRow)), false);
+        if (follow && isDisplayable() && !isShowing()) {
+            // in a tab that is not selected: the end is laid out when the view is painted
+            followWidth = -1;
+            fireChanged();
+        } else if (follow) {
+            setTop(endTop(), false);
+        } else {
+            // the position stays valid when lines are added below; no need to lay out the end
+            setTop(grown ? new Top(topLine, topRow) : clamp(new Top(topLine, topRow)), false);
+        }
     }
 
     /**

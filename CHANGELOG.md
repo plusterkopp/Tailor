@@ -5,6 +5,8 @@ candidates, so a line break in it is a line break there too.
 
 ## 0.4.1 – not released yet
 
+- **Less CPU and memory with many growing files:** with word wrap on, tabs that are not selected no longer lay out the end of their log each time it grows, only when you switch to them, and a tab that does not follow its log no longer lays out the end at all. Until now, each of them also kept up to 4,000 laid out lines in memory, several GB with 28 busy logs.
+
 ## 0.4.0 – 2026-12-08
 
 Tailor 0.4.0 merges logs: check the tabs you want and get one tab with their lines sorted by time stamp, each line showing by a muted color which file it comes from. To update, replace the jar; your settings are kept.

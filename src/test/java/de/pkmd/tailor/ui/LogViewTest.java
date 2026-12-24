@@ -15,7 +15,9 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,6 +53,41 @@ class LogViewTest {
             g.dispose();
         }
         return v;
+    }
+
+    /** Counts the lines read from it: laying out a line reads it. */
+    private record Counting(LineSource of, AtomicInteger reads) implements LineSource {
+        @Override
+        public long lineCount() {
+            return of.lineCount();
+        }
+
+        @Override
+        public String line(long n) {
+            reads.incrementAndGet();
+            return of.line(n);
+        }
+    }
+
+    @Test
+    void growthBelowDoesNotLayOutLines() {
+        Settings s = new Settings();
+        s.wrap = true; // where the last page starts depends on the rows of its lines
+        LogView v = view();
+        v.setConfig(ViewConfig.from(s));
+        v.setFollow(false);
+        AtomicInteger reads = new AtomicInteger();
+        for (int n = 1; n <= 20; n++) {
+            v.setSource(new Counting(LineSource.of(Collections.nCopies(n * 100, LINES.get(1))), reads), false);
+        }
+        assertEquals(0, v.topLine());
+        assertEquals(2000, v.lineCount());
+        assertEquals(0, reads.get(), "lines laid out though none came into sight");
+
+        v.setFollow(true);
+        assertTrue(v.topLine() > 1900, "following shows the end");
+        v.setSource(LineSource.of(LINES), false);
+        assertEquals(0, v.topLine(), "a shorter log moves the view back");
     }
 
     private static String lines(int from, int to) {

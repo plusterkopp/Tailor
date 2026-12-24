@@ -95,6 +95,50 @@ class LogFileTest {
     }
 
     @Test
+    void noticesOtherContentOfAtLeastTheOldLength() throws IOException {
+        Path p = dir.resolve("rewritten.log");
+        Files.writeString(p, "x\n");
+        try (LogFile f = new LogFile(p)) {
+            f.poll();
+            assertEquals(List.of("x"), lines(f));
+            Files.writeString(p, "new 1\nnew 2\nnew 3\n"); // same file key, and longer
+            f.poll();
+            assertEquals(List.of("new 1", "new 2", "new 3"), lines(f));
+            Files.writeString(p, "old 1\nold 2\nold 3\n"); // the same length
+            Files.setLastModifiedTime(p, java.nio.file.attribute.FileTime.fromMillis(1_000_000));
+            f.poll();
+            assertEquals(List.of("old 1", "old 2", "old 3"), lines(f));
+        }
+    }
+
+    @Test
+    void growthIsNoOtherContent() throws IOException {
+        for (java.nio.charset.Charset cs : List.of(StandardCharsets.UTF_8, StandardCharsets.UTF_16LE)) {
+            Path p = dir.resolve("grows-" + cs + ".log");
+            java.util.Random random = new java.util.Random(1);
+            try (LogFile f = new LogFile(p)) {
+                f.setCharset(cs);
+                Files.writeString(p, "start\n", cs);
+                f.poll();
+                long gen = f.generation();
+                StringBuilder all = new StringBuilder("start\n");
+                for (int i = 0; i < 300; i++) {
+                    String s = "ä".repeat(random.nextInt(i % 10 == 0 ? 2000 : 20)) + (i % 3 == 0 ? "\n" : "");
+                    all.append(s);
+                    byte[] b = s.getBytes(cs);
+                    int half = b.length / 2; // may be inside of a character
+                    Files.write(p, java.util.Arrays.copyOf(b, half), StandardOpenOption.APPEND);
+                    f.poll();
+                    Files.write(p, java.util.Arrays.copyOfRange(b, half, b.length), StandardOpenOption.APPEND);
+                    f.poll();
+                }
+                assertEquals(gen, f.generation());
+                assertEquals(all.toString().lines().toList(), lines(f));
+            }
+        }
+    }
+
+    @Test
     void reportsMissingFileAndPicksItUpLater() throws IOException {
         Path p = dir.resolve("later.log");
         try (LogFile f = new LogFile(p)) {

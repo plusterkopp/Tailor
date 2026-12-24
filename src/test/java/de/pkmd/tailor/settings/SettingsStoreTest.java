@@ -355,10 +355,24 @@ class SettingsStoreTest {
         Files.writeString(dir.resolve("other.txt"), "c");
         Files.setLastModifiedTime(a, FileTime.fromMillis(1_000_000));
         Files.setLastModifiedTime(b, FileTime.fromMillis(2_000_000));
-        FileEntry all = new FileEntry(dir.resolve("app-*.log").toString());
+        FileEntry all = new FileEntry(dir + java.io.File.separator + "app-*.log"); // no Path: Windows allows no *
         assertEquals(List.of(a, b), all.resolve());
         all.setNewestOnly(true);
         assertEquals(List.of(b), all.resolve());
         assertEquals(List.of(dir.resolve("plain.log")), new FileEntry(dir.resolve("plain.log").toString()).resolve());
+        assertEquals(List.of(), new FileEntry("not\0valid.log").resolve());
+    }
+
+    @Test
+    void findsTheFileNameInPathsWithWildcards() {
+        assertEquals("app-*.log", name("C:\\logs\\app-*.log", '\\'));
+        assertEquals("app-*.log", name("C:/logs/app-*.log", '\\'));
+        assertEquals("app-*.log", name("app-*.log", '\\'));
+        assertEquals("app-*.log", name("/var/log/app-*.log", '/'));
+        assertEquals("a\\b*.log", name("/var/log/a\\b*.log", '/'));
+    }
+
+    private static String name(String path, char separator) {
+        return path.substring(FileEntry.nameStart(path, separator));
     }
 }

@@ -11,6 +11,8 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +74,8 @@ public final class LogFile implements AutoCloseable {
     /** Share of the heap that cached lines may take, when long lines need more than the budget. */
     private static final long CACHE_HEAP_DIVISOR = 16;
     static final long IDLE_CLOSE_MS = 1500;
+    /** How many of the bytes read last are compared to notice a file with other content. */
+    private static final int TAIL = 256;
     private static final ThreadLocal<ByteBuffer> SCAN_BUFFER =
             ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(CHUNK).order(ByteOrder.LITTLE_ENDIAN));
 
@@ -106,6 +110,9 @@ public final class LogFile implements AutoCloseable {
     // written by the polling thread only
     private LineIndexer indexer;
     private Object fileKey;
+    private FileTime lastModified;
+    /** The bytes before the scan position, at most {@link #TAIL}. */
+    private byte[] tail = new byte[0];
 
     private volatile TextEncoding encoding = TextEncoding.UTF8;
     private volatile LineIndex index = new LineIndexer(TextEncoding.UTF8).snapshot();
@@ -262,7 +269,10 @@ public final class LogFile implements AutoCloseable {
             long size = ch.size();
             fileSize = size;
             LineIndexer ix = indexer;
-            boolean replaced = fileKey != null && key != null && !fileKey.equals(key);
+            boolean touched = ix != null && (size > ix.scanPos() || !attrs.lastModifiedTime().equals(lastModified));
+            // the content decides too: Windows has no file key, and a file can be rewritten in place
+            boolean replaced = fileKey != null && key != null && !fileKey.equals(key)
+                    || touched && size >= ix.scanPos() && !continues(ch, ix.scanPos());
             boolean undetected = ix != null && forcedCharset == null && ix.scanPos() == 0 && size > 0;
             if (ix == null || resetRequested || replaced || undetected || state == State.MISSING
                     || size < ix.scanPos()) {
@@ -273,10 +283,32 @@ public final class LogFile implements AutoCloseable {
             if (size > ix.scanPos()) {
                 scan(ch, ix, size);
             }
+            lastModified = attrs.lastModifiedTime();
             if (!closed) {
                 setState(State.LIVE, null);
             }
         }
+    }
+
+    /** Whether the file still has the bytes read last before {@code pos}, so that it only has grown. */
+    private boolean continues(FileChannel ch, long pos) throws IOException {
+        ByteBuffer now = ByteBuffer.allocate(tail.length);
+        while (now.hasRemaining()) {
+            if (ch.read(now, pos - now.remaining()) <= 0) {
+                return false;
+            }
+        }
+        return Arrays.equals(now.array(), tail);
+    }
+
+    /** Keeps the last of the {@code n} bytes in {@code buf}, which follow those kept so far. */
+    private void remember(ByteBuffer buf, int n) {
+        int added = Math.min(n, TAIL);
+        int kept = Math.min(tail.length, TAIL - added);
+        byte[] t = new byte[kept + added];
+        System.arraycopy(tail, tail.length - kept, t, 0, kept);
+        buf.get(n - added, t, kept, added);
+        tail = t;
     }
 
     private LineIndexer reset(FileChannel ch, long size) throws IOException {
@@ -288,6 +320,7 @@ public final class LogFile implements AutoCloseable {
         }
         LineIndexer ix = new LineIndexer(enc);
         indexer = ix;
+        tail = new byte[0];
         encoding = enc;
         retireHandle(); // may still point to the file that was rotated away
         clearCache();
@@ -328,6 +361,7 @@ public final class LogFile implements AutoCloseable {
                 }
             }
             ix.scan(buf, n);
+            remember(buf, (int) (ix.scanPos() - pos));
             if (stop) {
                 break;
             }

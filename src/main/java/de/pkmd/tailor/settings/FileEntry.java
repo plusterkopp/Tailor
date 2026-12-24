@@ -1,9 +1,11 @@
 package de.pkmd.tailor.settings;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.attribute.FileTime;
@@ -115,8 +117,16 @@ public final class FileEntry {
         if (path == null) {
             return false;
         }
-        String name = Path.of(path).getFileName() == null ? "" : Path.of(path).getFileName().toString();
+        String name = path.substring(nameStart(path, File.separatorChar));
         return name.indexOf('*') >= 0 || name.indexOf('?') >= 0;
+    }
+
+    /**
+     * Where the file name starts in {@code path}. Found in the text, as Windows allows no wildcards
+     * in a {@link Path}.
+     */
+    static int nameStart(String path, char separator) {
+        return Math.max(path.lastIndexOf('/'), path.lastIndexOf(separator)) + 1;
     }
 
     /** The files this entry stands for. A plain path is returned even if the file does not exist yet. */
@@ -124,12 +134,18 @@ public final class FileEntry {
         if (path == null || path.isBlank()) {
             return List.of();
         }
-        if (!isPattern()) {
-            return List.of(Path.of(path));
+        Path dir;
+        PathMatcher matcher;
+        try {
+            if (!isPattern()) {
+                return List.of(Path.of(path));
+            }
+            int name = nameStart(path, File.separatorChar);
+            dir = Path.of(name == 0 ? "." : path.substring(0, name));
+            matcher = FileSystems.getDefault().getPathMatcher("glob:" + path.substring(name));
+        } catch (InvalidPathException e) {
+            return List.of(); // like a wildcard in a folder on Windows
         }
-        Path p = Path.of(path);
-        Path dir = p.getParent() == null ? Path.of(".") : p.getParent();
-        PathMatcher matcher = FileSystems.getDefault().getPathMatcher("glob:" + p.getFileName());
         List<Path> matches = new ArrayList<>();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir)) {
             for (Path f : ds) {

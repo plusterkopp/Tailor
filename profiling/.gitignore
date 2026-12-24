@@ -1,0 +1,7 @@
+# This repository is public: recordings, replayed logs and settings stay out of it.
+# summary.txt has only thread, class and method names and numbers.
+*.jfr
+*.jar
+*.log
+replay-logs/
+profile-settings.json

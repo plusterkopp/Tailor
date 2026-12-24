@@ -1,7 +1,9 @@
 # Profiling Tailor with replayed logs
 
 Two programs, each a single file for Java 21 or newer. `ProfileTailor` needs a JDK (it uses `jcmd`).
-They work on Windows, Linux and macOS; the commands below are for PowerShell, in this folder.
+They work on Windows, Linux and macOS; the commands below are for PowerShell, in this folder. In Cygwin
+they are the same, except that Java needs Windows paths, `"$(cygpath -w ~/logs/archive)"`, and that the
+settings are copied with `cp "$APPDATA/Tailor/settings.json" profile-settings.json`.
 
 What is known so far, measured on Linux with 28 growing logs: with **word wrap** on, 0.4.0 lays out
 the end of every log each time it grows, also in hidden tabs, and keeps up to 4,000 laid out lines
@@ -21,11 +23,18 @@ It finds the running Tailor and records it for 60 s. That is better than any rep
 ## 1. Find a run
 
 ```powershell
-java LogReplay.java scan D:\path\to\archives
+java LogReplay.java list D:\path\to\archives
 ```
 
-Lists every run below that folder with its start, length and busiest minute, then the minutes with
-the most lines, long lines and data. It reads `*.log` files only, so unpack compressed ones first.
+Lists every run below that folder in seconds, with its start, about how long it was, its size and its
+largest log. It reads `*.log` and `*.log.zip` files; nothing has to be unpacked. Then, for a run that
+looks busy:
+
+```powershell
+java LogReplay.java scan D:\path\to\archives\one-run
+```
+
+Reads all of its logs and shows the minutes with the most lines, long lines and data.
 
 ## 2. Replay it
 
@@ -34,7 +43,7 @@ java LogReplay.java replay D:\path\to\archives\one-run 2026-01-31T09:05:00 1 900
 ```
 
 The time is where to start, `1` the speed (1: as fast as it was), `900` the seconds. It prepares the
-files in `replay-logs` and waits. Start Tailor with a copy of your settings, so that your own session
+files in `replay-logs`, which need as much disk space as what is replayed, and waits. Start Tailor with a copy of your settings, so that your own session
 stays as it is:
 
 ```powershell

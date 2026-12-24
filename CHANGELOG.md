@@ -3,6 +3,8 @@
 Each section becomes the notes of the GitHub release of its version and of its release
 candidates, so a line break in it is a line break there too.
 
+## 0.4.1 – not released yet
+
 ## 0.4.0 – 2026-12-08
 
 Tailor 0.4.0 merges logs: check the tabs you want and get one tab with their lines sorted by time stamp, each line showing by a muted color which file it comes from. To update, replace the jar; your settings are kept.

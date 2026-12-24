@@ -25,7 +25,7 @@ public final class SettingsStore {
     private final Path file;
 
     public SettingsStore(Path file) {
-        this.file = file;
+        this.file = file.toAbsolutePath(); // a name alone has no parent to create
     }
 
     /** {@code %APPDATA%\Tailor}, {@code ~/Library/Application Support/Tailor} or {@code $XDG_CONFIG_HOME/tailor}. */

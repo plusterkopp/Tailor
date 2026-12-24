@@ -26,6 +26,19 @@ class SettingsStoreTest {
     Path dir;
 
     @Test
+    void savesToAFileGivenByNameOnly() throws Exception {
+        Path name = Path.of("settings-store-test-" + System.nanoTime() + ".json");
+        try {
+            Settings s = new Settings();
+            s.wrap = true;
+            new SettingsStore(name).save(s); // like --config name.json
+            assertTrue(new SettingsStore(name).load().wrap);
+        } finally {
+            Files.deleteIfExists(name);
+        }
+    }
+
+    @Test
     void roundTripsEverything() throws IOException {
         Settings s = new Settings().normalize();
         s.lineGap = 5;

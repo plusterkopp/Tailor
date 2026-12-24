@@ -6,6 +6,7 @@ candidates, so a line break in it is a line break there too.
 ## 0.4.1 – not released yet
 
 - **Less CPU and memory with many growing files:** with word wrap on, tabs that are not selected no longer lay out the end of their log each time it grows, only when you switch to them, and a tab that does not follow its log no longer lays out the end at all. Until now, each of them also kept up to 4,000 laid out lines in memory, several GB with 28 busy logs.
+- **`--config` with a file name alone**, without a folder, works: until now, Tailor could not save its settings then, and its window did not close.
 
 ## 0.4.0 – 2026-12-08
 

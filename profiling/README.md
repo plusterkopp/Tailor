@@ -43,8 +43,8 @@ java LogReplay.java replay D:\path\to\archives\one-run 2026-01-31T09:05:00 1 900
 ```
 
 The time is where to start, `1` the speed (1: as fast as it was), `900` the seconds. It prepares the
-files in `replay-logs`, which need as much disk space as what is replayed, and waits. Start Tailor with a copy of your settings, so that your own session
-stays as it is:
+files in `replay-logs`, which need as much disk space as what is replayed, and waits. Start Tailor
+with a copy of your settings, so that your own session stays as it is:
 
 ```powershell
 Copy-Item "$env:APPDATA\Tailor\settings.json" profile-settings.json

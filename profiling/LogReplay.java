@@ -15,6 +15,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -345,6 +347,24 @@ public class LogReplay {
         })).values();
     }
 
+    /**
+     * Start of a run as in the names of its logs, like 2026-0131-080000, or -1. Better than the first
+     * time stamp: single logs may write theirs in UTC, or start with lines of an earlier run.
+     */
+    private static long namedStart(List<Part> run) {
+        Matcher m = RUN.matcher(run.getFirst().name());
+        String digits = m.find() ? m.group().replaceAll("\\D", "") : "";
+        if (digits.length() != 14) {
+            return -1;
+        }
+        try {
+            return LocalDateTime.parse(digits, DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                    .toInstant(ZoneOffset.UTC).toEpochMilli();
+        } catch (DateTimeParseException e) {
+            return -1;
+        }
+    }
+
     private static double mb(long bytes) {
         return bytes / 1048576.0;
     }
@@ -360,8 +380,9 @@ public class LogReplay {
         record Row(long start, long saved, int files, long bytes, String largest, Path dir) {
         }
         List<Row> rows = runs(partsBelow(root)).parallelStream().map(run -> {
-            long start = Long.MAX_VALUE;
-            for (Part p : run) {
+            long named = namedStart(run);
+            long start = named >= 0 ? named : Long.MAX_VALUE;
+            for (Part p : named >= 0 ? List.<Part>of() : run) {
                 try {
                     start = Math.min(start, p.firstStamp());
                 } catch (IOException e) {
@@ -441,12 +462,14 @@ public class LogReplay {
                     List<Part> run = e.getKey();
                     TreeMap<Long, Minute> all = e.getValue();
                     Path dir = run.getFirst().path.getParent();
-                    long minutes = all.lastKey() - all.firstKey() + 1;
+                    long named = namedStart(run) / 60_000;
+                    long first = named > 0 && named <= all.lastKey() ? named : all.firstKey();
+                    long minutes = all.lastKey() - first + 1;
                     long lines = all.values().stream().mapToLong(m -> m.lines).sum();
                     var top = all.entrySet().stream().max(Comparator.comparingLong(x -> x.getValue().lines))
                             .orElseThrow();
                     System.out.printf(Locale.ROOT, "  %s %8d %6d %8.0f %10d  %s %9d  %-26s  %s%n",
-                            time(all.firstKey() * 60_000), minutes, run.stream().map(Part::logName).distinct().count(),
+                            time(first * 60_000), minutes, run.stream().map(Part::logName).distinct().count(),
                             mb(run.stream().mapToLong(Part::size).sum()), lines / minutes,
                             time(top.getKey() * 60_000).substring(11), top.getValue().lines, largest(run), dir);
                     all.forEach((k, m) -> slots.add(new Slot(dir, k * 60_000, m)));
@@ -624,6 +647,7 @@ public class LogReplay {
         System.out.println("Looking for " + time(start) + " in " + parts.size() + " logs ...");
         Files.createDirectories(target);
         Files.write(target.resolve(MARKER), new byte[0]);
+        Files.writeString(target.resolve(".gitignore"), "*\n"); // logs do not belong in a repository
         List<Log> logs = parts.entrySet().parallelStream().map(e -> {
             try {
                 return new Log(e.getKey(), e.getValue(), start, target);

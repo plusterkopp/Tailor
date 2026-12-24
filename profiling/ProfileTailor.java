@@ -62,6 +62,7 @@ public class ProfileTailor {
         dir = Path.of("tailor-profile-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")))
                 .toAbsolutePath();
         Files.createDirectories(dir);
+        Files.writeString(dir.resolve(".gitignore"), "*.jfr\n"); // may have file paths
         String pid = args.length > 1 ? args[1] : findTailor();
         Path jfr = dir.resolve("profile.jfr");
 

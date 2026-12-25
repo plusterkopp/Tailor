@@ -9,8 +9,11 @@ What is known so far, measured on Linux with 28 growing logs: with **word wrap**
 the end of every log each time it grows, also in hidden tabs, and keeps up to 4,000 laid out lines
 per tab. That took most of the CPU time, and up to 3 GB of heap. When the heap is limited to less than
 that, garbage collection takes over: at 1.5 GB, half a CPU instead of a tenth. Java's limit is a
-quarter of the computer's memory. 0.4.1 no longer lays out hidden logs. Open: is that also what takes
-a whole CPU on Windows?
+quarter of the computer's memory. 0.4.1 no longer lays out hidden logs.
+
+On Windows (8 cores, 31 replayed logs, Java 25, no limit on the heap), 0.4.0 took 33 % of one CPU and
+0.4.1 11 %, without the 7 % of the recorder. With GraalVM, its compiler took another 11 to 16 %, also
+minutes after the start; that of Java 25 took 2 %.
 
 ## 0. In real use, if the load is high right now
 
@@ -71,7 +74,7 @@ Once in the first minutes and once after about 15, when the hidden tabs have fil
 ## 4. Compare
 
 The same again with 0.4.1 (`mvn package` in the folder above builds
-`target\tailor-0.4.1-SNAPSHOT-all.jar`), and with 0.4.0 and word wrap off (Alt+Z).
+`target\tailor-0.4.1-all.jar`), and with 0.4.0 and word wrap off (Alt+Z).
 
 ## Results
 

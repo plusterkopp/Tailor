@@ -3,7 +3,9 @@
 Each section becomes the notes of the GitHub release of its version and of its release
 candidates, so a line break in it is a line break there too.
 
-## 0.4.1 – not released yet
+## 0.4.1 – 2026-12-25
+
+Tailor 0.4.1 needs far less CPU and memory while many logs grow: with word wrap on and 31 busy logs on Windows, about a third of the CPU time of 0.4.0. As 0.4.0 was published only as a release candidate, this is also the first release with merged logs, described in the [notes of 0.4.0](https://github.com/plusterkopp/Tailor/releases/tag/v0.4.0-rc2). To update, replace the jar; your settings are kept.
 
 - **Less CPU and memory with many growing files:** with word wrap on, tabs that are not selected no longer lay out the end of their log each time it grows, only when you switch to them, and a tab that does not follow its log no longer lays out the end at all. Until now, each of them also kept up to 4,000 laid out lines in memory, several GB with 28 busy logs.
 - **`--config` with a file name alone**, without a folder, works: until now, Tailor could not save its settings then, and its window did not close.
